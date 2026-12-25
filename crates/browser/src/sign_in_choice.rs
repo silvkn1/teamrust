@@ -12,7 +12,7 @@ use crate::config::{
     MACOS_FIREFOX_APP_PATHS, Platform, application_roots, flatpak_browser, flatpak_export_dirs,
 };
 
-const CHOICE_FILE: &str = "rusty-teams-sign-in-browser";
+const CHOICE_FILE: &str = "teamrust-sign-in-browser";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SignInBrowser {

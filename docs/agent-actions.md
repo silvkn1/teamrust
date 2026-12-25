@@ -50,7 +50,7 @@ Delegate a message to a coding-agent CLI. Hover a message, click the robot butto
 | Custom | Windows | Plain text | empty |
 
 DeepSeek Harness and Hermes Agent take no MCP config file flag. To let them reply inside
-Teams, add the app's `teams` MCP server (Streamable HTTP; URL and token in Settings > MCP)
+Teams, add the app's `teamrust` MCP server (Streamable HTTP; URL and token in Settings > MCP)
 to the CLI's own configuration: Hermes Agent's MCP server settings, or an
 `@deepseek-ai/dsh-mcp-client` row with `serverName: teams`, transport `streamable-http` and
 the `Authorization: Bearer <token>` header in the DeepSeek Harness profile the command uses.

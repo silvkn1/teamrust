@@ -41,7 +41,7 @@ common:
   unknown: "Desconhecido"
 notice:
   generic_detail: "Algo deu errado: %{detail}"
-  refused_org_no_sign_in: "%{name} solicita um login que o Rusty Teams ainda não consegue exibir aqui, então sua organização inicial está aberta"
+  refused_org_no_sign_in: "%{name} solicita um login que o teamrust ainda não consegue exibir aqui, então sua organização inicial está aberta"
   refused_org: "O login em %{name} não foi concluído, então sua organização inicial está aberta. Mude para %{name} novamente para tentar de novo."
   personal_reaction_unavailable: "Ainda não disponível no Teams Free pessoal: reação não enviada"
   personal_delete_unavailable: "Ainda não disponível no Teams Free pessoal: mensagem não excluída"
@@ -129,7 +129,7 @@ settings:
     create_bundle_detail: Diagnósticos higienizados e relatórios de chamada recentes neste computador
     create_bundle_button: Criar
     open_issue: Issue no GitHub
-    open_issue_detail: Abre danieldaeschle/rusty-teams com um rascunho preenchido
+    open_issue_detail: Abre silvkn1/teamrust com um rascunho preenchido
     open_issue_button: Abrir
     copy_summary: Resumo do cliente
     copy_summary_detail: Copia o mesmo bloco em inglês usado na issue
@@ -342,15 +342,15 @@ settings:
     show_preview: Mostrar prévia da mensagem
     channel_mentions: "@Menções ao canal"
     everyone_mentions: "@Menções a todos no chat"
-    in_app_only: "Mostrar notificações somente no Rusty Teams"
+    in_app_only: "Mostrar notificações somente no teamrust"
     in_app_only_detail: "Os cartões aparecem no canto da janela principal, sem janelas próprias e sem notificações da área de trabalho. Visíveis somente enquanto a janela está na tela"
     personal_mentions: "@Menções pessoais"
     show_preview_detail: "Desativado: apenas \"Nova mensagem\""
     team_mentions: "@Menções à equipe"
   appearance:
     color_scheme: Esquema de cores
-    color_scheme_detail: As cores a serem usadas no Rusty Teams
-    color_scheme_detail_custom: "As cores a serem usadas no Rusty Teams. Adicione as suas como arquivos .toml em %{path}"
+    color_scheme_detail: As cores a serem usadas no teamrust
+    color_scheme_detail_custom: "As cores a serem usadas no teamrust. Adicione as suas como arquivos .toml em %{path}"
     theme: Tema
     theme_detail: O tema a ser usado no Teams
     theme_detail_locked_light: "Este esquema de cores é sempre claro. O alto contraste continua valendo"
@@ -360,12 +360,12 @@ settings:
     theme_dark: Escuro
     theme_high_contrast: Alto contraste
     font: "Fonte"
-    font_detail: "Fonte do Rusty Teams"
+    font_detail: "Fonte do teamrust"
     font_teams: "Fonte do Teams"
     font_system: "Fonte do sistema"
     language:
       title: Idioma
-      detail: Idioma do Rusty Teams e dos controles
+      detail: Idioma do teamrust e dos controles
       follow_system: Seguir o sistema
     region:
       title: Região
@@ -467,7 +467,7 @@ settings:
     not_installed: "Não instalado"
     note_direct: "Os agentes só veem o que é permitido aqui. Sem revisão, eles enviam em seu nome."
     note_review: "Os agentes só veem o que é permitido aqui. Eles nunca enviam - quem envia é você."
-    off: "Desativado - os agentes não podem acessar o Rusty Teams"
+    off: "Desativado - os agentes não podem acessar o teamrust"
     out_of_date: "Desatualizado - Atualizar"
     port: "Porta"
     port_detail: "Somente este computador pode se conectar"
@@ -591,8 +591,8 @@ notify:
   sent_picture: "Enviou uma imagem"
   ends_current_call: "Aceitar encerra a chamada atual"
 install:
-  title: Instalar o Rusty Teams?
-  body: "Colocar o Rusty Teams em %{folder} e adicioná-lo ao menu de aplicativos?"
+  title: Instalar o teamrust?
+  body: "Colocar o teamrust em %{folder} e adicioná-lo ao menu de aplicativos?"
   move: Instalar
   not_now: Agora não
   dont_ask: "Não perguntar novamente"
@@ -602,7 +602,7 @@ install:
   menu_title: Menu de aplicativos
   installed_detail: "Instalado em %{folder}"
   other_copy_detail: "Outra versão está instalada em %{folder}"
-  not_installed_detail: Não instalado. Instalar coloca o Rusty Teams no menu de aplicativos
+  not_installed_detail: Não instalado. Instalar coloca o teamrust no menu de aplicativos
   replace: Substituir por esta versão
   remove: Remover
   ask_on_start: Perguntar se deseja instalar ao iniciar
@@ -615,16 +615,16 @@ install:
   auto_updates: Atualizações
   auto_updates_detail: Procurar por novos releases. Uma cópia instalada se atualiza sozinha; outras cópias abrem a página de release
   update_available_title: Atualização disponível
-  update_available_body: "O Rusty Teams %{version} está disponível. Você tem a %{current}."
+  update_available_body: "O teamrust %{version} está disponível. Você tem a %{current}."
   update_now: Atualizar
   update_downloading: "Baixando %{version}... %{percent}%"
   hide: Ocultar
   update_ready_title: Atualização pronta
-  update_ready_body: "%{version} foi baixada. Reinicie o Rusty Teams para concluir a atualização."
+  update_ready_body: "%{version} foi baixada. Reinicie o teamrust para concluir a atualização."
   later: Mais tarde
   restart_now: Reiniciar agora
   open_release: Abrir release
-  up_to_date: O Rusty Teams está atualizado
+  up_to_date: O teamrust está atualizado
   update_failed: "Falha ao verificar atualizações: %{detail}"
   download_failed: "Falha ao baixar a atualização: %{detail}"
   nightly_updates: "Receber versões nightly"
@@ -1391,7 +1391,7 @@ agents:
 auth:
   sign_in: Entrar
   splash:
-    starting: Iniciando o Rusty Teams
+    starting: Iniciando o teamrust
     signing_in: Entrando
     opening_browser: Abrindo o navegador para entrar…
     awaiting_browser: Entre no Teams na janela do navegador que foi aberta

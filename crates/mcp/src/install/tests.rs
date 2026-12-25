@@ -48,7 +48,7 @@ fn make_available(target: Target, home: &Path) {
 
 fn backup_of(path: &Path) -> PathBuf {
     let mut name = path.file_name().unwrap().to_os_string();
-    name.push(".bak-rusty-teams");
+    name.push(".bak-teamrust");
     path.with_file_name(name)
 }
 
@@ -109,9 +109,9 @@ fn install_json_keeps_unrelated_keys_and_order() {
     let value: Value = serde_json::from_str(&text).unwrap();
     assert_eq!(value["numStartups"], 12);
     assert_eq!(value["mcpServers"]["other"]["command"], "npx");
-    assert_eq!(value["mcpServers"]["teams"]["type"], "http");
+    assert_eq!(value["mcpServers"]["teamrust"]["type"], "http");
     assert_eq!(
-        value["mcpServers"]["teams"]["headers"]["Authorization"],
+        value["mcpServers"]["teamrust"]["headers"]["Authorization"],
         "Bearer one"
     );
     let num_startups = text.find("numStartups").unwrap();
@@ -119,7 +119,7 @@ fn install_json_keeps_unrelated_keys_and_order() {
     let servers = text.find("mcpServers").unwrap();
     let projects = text.find("projects").unwrap();
     assert!(num_startups < theme && theme < servers && servers < projects);
-    assert!(text.find("\"other\"").unwrap() < text.find("\"teams\"").unwrap());
+    assert!(text.find("\"other\"").unwrap() < text.find("\"teamrust\"").unwrap());
 }
 
 #[test]
@@ -134,7 +134,7 @@ fn install_toml_keeps_comments() {
     let text = fs::read_to_string(&path).unwrap();
     assert!(text.contains("# my codex settings"));
     assert!(text.contains("model = \"gpt-5\"  # default model"));
-    assert!(text.contains("[mcp_servers.teams]"));
+    assert!(text.contains("[mcp_servers.teamrust]"));
     assert!(text.contains("tool_timeout_sec = 300"));
     assert!(text.contains("http_headers = { Authorization = \"Bearer one\" }"));
 }
@@ -197,11 +197,11 @@ fn uninstall_removes_only_teams() {
     }
     let value: Value = serde_json::from_str(&fs::read_to_string(&json_path).unwrap()).unwrap();
     assert_eq!(value["mcpServers"]["other"]["command"], "npx");
-    assert!(value["mcpServers"].get("teams").is_none());
+    assert!(value["mcpServers"].get("teamrust").is_none());
     let toml_text = fs::read_to_string(&toml_path).unwrap();
     assert!(toml_text.contains("[mcp_servers.other]"));
     assert!(toml_text.contains("# my codex settings"));
-    assert!(!toml_text.contains("teams"));
+    assert!(!toml_text.contains("teamrust"));
 }
 
 #[test]
@@ -257,7 +257,7 @@ fn install_does_not_write_through_a_planted_link() {
     let sentinel = directory.path().join("sentinel");
     fs::write(&sentinel, "untouched").unwrap();
     let elsewhere = directory.path().join("elsewhere");
-    std::os::unix::fs::symlink(&sentinel, sibling_of(&path, ".", ".rusty-teams.tmp")).unwrap();
+    std::os::unix::fs::symlink(&sentinel, sibling_of(&path, ".", ".teamrust.tmp")).unwrap();
     std::os::unix::fs::symlink(&elsewhere, backup_of(&path)).unwrap();
     install(
         Target::ClaudeCode,
@@ -308,7 +308,7 @@ fn vscode_install_returns_deeplink_that_round_trips() {
     assert!(!encoded.contains(['{', '"', ' ', '&']));
     let decoded = percent_decode_str(encoded).decode_utf8().unwrap();
     let value: Value = serde_json::from_str(&decoded).unwrap();
-    assert_eq!(value["name"], "teams");
+    assert_eq!(value["name"], "teamrust");
     assert_eq!(value["type"], "http");
     assert_eq!(value["url"], "http://127.0.0.1:8765/mcp");
     assert_eq!(value["headers"]["Authorization"], "Bearer tok en&1");
@@ -320,7 +320,7 @@ fn vscode_status_reads_servers_key() {
     seed(
         Target::VsCode,
         directory.path(),
-        r#"{"servers":{"teams":{"type":"http","url":"http://127.0.0.1:8765/mcp","headers":{"Authorization":"Bearer one"}}}}"#,
+        r#"{"servers":{"teamrust":{"type":"http","url":"http://127.0.0.1:8765/mcp","headers":{"Authorization":"Bearer one"}}}}"#,
     );
     let state = status(
         Target::VsCode,

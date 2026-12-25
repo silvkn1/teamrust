@@ -9,8 +9,8 @@ use teams_core::JumboEmoji;
 use crate::emoticons::{self, StripLoader};
 use crate::theme;
 
-const EMOTICON_SIZE: f32 = 50.;
-const GLYPH_SIZE: f32 = 40.;
+pub(super) const EMOTICON_SIZE: f32 = 50.;
+pub(super) const GLYPH_SIZE: f32 = 40.;
 const EMOTICON_GAP: f32 = 4.;
 /// When each big emoji started its one play. Kept for the app's lifetime, so rows that
 /// are laid out off screen or rebuilt keep their start and a reopened chat does not replay.
@@ -48,6 +48,8 @@ fn play_start(id: &ElementId, active: bool, now: Instant, cx: &mut App) -> Optio
 struct JumboEmoticon {
     id: ElementId,
     emoji: JumboEmoji,
+    /// On its way from the typing box, where an empty place would show.
+    flying: bool,
 }
 
 /// An emoji without a Teams picture: its Fluent Emoji 3D picture if there is one, else the font.
@@ -85,6 +87,7 @@ impl RenderOnce for JumboEmoticon {
         let images = match window.use_asset::<StripLoader>(&resolved.strip_source(), cx) {
             Some(Ok(images)) => images,
             Some(Err(_)) => return glyph(&self.emoji),
+            None if self.flying => return glyph(&self.emoji),
             None => return div().size(px(EMOTICON_SIZE)).into_any_element(),
         };
         let now = Instant::now();
@@ -121,6 +124,7 @@ pub fn jumbo_row(
     message_key: &str,
     jumbo: &[JumboEmoji],
     own: bool,
+    flying: bool,
     directory: &crate::data::Directory,
     cx: &App,
 ) -> Div {
@@ -142,6 +146,7 @@ pub fn jumbo_row(
             JumboEmoticon {
                 id: ElementId::Name(format!("jumbo-{message_key}-{index}").into()),
                 emoji: emoji.clone(),
+                flying,
             }
             .into_any_element()
         }))

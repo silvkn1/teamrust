@@ -12,9 +12,9 @@ const PART_SUFFIX: &str = ".part";
 // Unix counts bytes; Windows counts UTF-16 code units.
 const MAX_NAME_LENGTH: usize = 255;
 const MAX_EXTENSION_LENGTH: usize = 32;
-const DEMO_DIRECTORY: &str = "rusty-teams-demo";
+const DEMO_DIRECTORY: &str = "teamrust-demo";
 const ASK_KEY: &str = "ask_where_to_save_files";
-const DEMO_CONTENT: &[u8] = b"Rusty Teams demo file\n";
+const DEMO_CONTENT: &[u8] = b"teamrust demo file\n";
 /// Finished entries kept in memory and in the saved history; active downloads are never pruned.
 pub const MAX_HISTORY_ENTRIES: usize = 50;
 
@@ -885,7 +885,7 @@ fn mark_internet(path: &Path, source_url: Option<&str>) -> std::io::Result<()> {
     {
         use std::os::unix::ffi::OsStrExt as _;
         let path = std::ffi::CString::new(path.as_os_str().as_bytes())?;
-        let value = format!("0081;{:x};Rusty Teams;", chrono::Utc::now().timestamp());
+        let value = format!("0081;{:x};teamrust;", chrono::Utc::now().timestamp());
         let result = unsafe {
             libc::setxattr(
                 path.as_ptr(),

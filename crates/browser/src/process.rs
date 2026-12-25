@@ -663,7 +663,7 @@ mod tests {
 
     #[test]
     fn a_firefox_runs_the_profile_its_command_line_names() {
-        let profile = "/Users/joe/Library/Application Support/rusty-teams-firefox";
+        let profile = "/Users/joe/Library/Application Support/teamrust-firefox";
         let own = format!(
             "/Applications/Zen.app/Contents/MacOS/zen --remote-debugging-port=9221 --profile {profile} --no-remote https://teams.cloud.microsoft/"
         );
@@ -802,7 +802,7 @@ mod tests {
 
     #[test]
     fn a_managed_firefox_command_line_names_the_profile_and_a_debug_port() {
-        let profile = "/tmp/rusty-teams-firefox";
+        let profile = "/tmp/teamrust-firefox";
         let zen = format!(
             "/opt/zen-browser-bin/zen-bin --headless --no-remote --profile {profile} --remote-debugging-port=9221 https://teams.cloud.microsoft/"
         );
@@ -862,7 +862,7 @@ mod tests {
 
     #[test]
     fn a_listing_names_the_browser_that_holds_a_profile() {
-        let profile = "/home/joe/snap/firefox/common/rusty-teams-firefox";
+        let profile = "/home/joe/snap/firefox/common/teamrust-firefox";
         let listing = format!(
             "  11 /usr/bin/firefox --profile {profile} --no-remote\n  12 /usr/bin/firefox --profile {profile}-personal\n  13 sleep 30\n  14 sleep --profile {profile}\n"
         );
@@ -874,7 +874,7 @@ mod tests {
 
     #[test]
     fn a_chromium_runs_the_profile_its_command_line_names() {
-        let profile = "/home/joe/.var/app/org.chromium.Chromium/data/rusty-teams-chrome";
+        let profile = "/home/joe/.var/app/org.chromium.Chromium/data/teamrust-chrome";
         let own = format!(
             "/app/chromium/chrome --remote-debugging-port=9222 --user-data-dir={profile} --headless=new"
         );
@@ -884,7 +884,7 @@ mod tests {
             profile
         ));
         assert!(!command_runs_chromium_profile(
-            &own.replace("rusty-teams-chrome", "rusty-teams-chrome-personal"),
+            &own.replace("teamrust-chrome", "teamrust-chrome-personal"),
             profile
         ));
         assert!(!command_runs_chromium_profile(

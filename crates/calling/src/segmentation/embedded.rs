@@ -50,13 +50,13 @@ fn linux_cache_directory_from(
         .map(Path::new)
         .filter(|path| path.is_absolute())
     {
-        return Some(cache_home.join("rusty-teams").join("onnxruntime"));
+        return Some(cache_home.join("teamrust").join("onnxruntime"));
     }
     if let Some(home_directory) = home.map(Path::new).filter(|path| path.is_absolute()) {
         return Some(
             home_directory
                 .join(".cache")
-                .join("rusty-teams")
+                .join("teamrust")
                 .join("onnxruntime"),
         );
     }
@@ -325,14 +325,14 @@ mod tests {
                 Some(OsStr::new("/custom/cache")),
                 Some(OsStr::new("/home/alice")),
             ),
-            Some(PathBuf::from("/custom/cache/rusty-teams/onnxruntime"))
+            Some(PathBuf::from("/custom/cache/teamrust/onnxruntime"))
         );
         assert_eq!(
             linux_cache_directory_from(
                 Some(OsStr::new("relative/cache")),
                 Some(OsStr::new("/home/alice")),
             ),
-            Some(PathBuf::from("/home/alice/.cache/rusty-teams/onnxruntime"))
+            Some(PathBuf::from("/home/alice/.cache/teamrust/onnxruntime"))
         );
         assert_eq!(
             linux_cache_directory_from(None, Some(OsStr::new("relative/home"))),

@@ -42,7 +42,7 @@ pub mod version;
 pub mod wake;
 pub mod window_focus;
 
-pub const APP_NAME: &str = "Rusty Teams";
+pub const APP_NAME: &str = "teamrust";
 
 /// The name the desktop shows for this instance: windows, tray, toasts, autostart.
 pub fn app_name() -> std::borrow::Cow<'static, str> {

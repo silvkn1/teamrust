@@ -22,7 +22,7 @@ const WEBVIEW_FOLDER: &str = "WebView2";
 #[cfg(windows)]
 const PERSONAL_WEBVIEW_FOLDER: &str = "WebView2-personal";
 #[cfg(windows)]
-const DEMO_WEBVIEW_FOLDER: &str = "rusty-teams-demo-WebView2";
+const DEMO_WEBVIEW_FOLDER: &str = "teamrust-demo-WebView2";
 const STORE_OPEN_ATTEMPTS: u32 = 20;
 const STORE_OPEN_INTERVAL: std::time::Duration = std::time::Duration::from_millis(500);
 

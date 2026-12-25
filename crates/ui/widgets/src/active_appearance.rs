@@ -107,7 +107,7 @@ fn apply_theme_files(sources: Vec<theme::custom::ThemeSource>, cx: &mut App) {
     restyle(cx);
 }
 
-/// Follows the theme files for as long as the app runs, so saving one restyles Rusty Teams
+/// Follows the theme files for as long as the app runs, so saving one restyles teamrust
 /// without a restart.
 pub fn watch_theme_files(cx: &mut App) {
     cx.spawn(async move |cx| {

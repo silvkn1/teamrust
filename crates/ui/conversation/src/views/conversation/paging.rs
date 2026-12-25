@@ -36,6 +36,7 @@ impl ConversationView {
         }
         self.close_reaction_details(cx);
         self.resume_older(cx);
+        self.appear_tracker.room().borrow_mut().end();
         if scroll == MessageScroll::Bottom && self.is_detached() {
             self.leave_detached(cx);
             return;

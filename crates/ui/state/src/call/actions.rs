@@ -98,7 +98,7 @@ pub(crate) fn default_report_directory() -> PathBuf {
 
 #[cfg(test)]
 pub(crate) fn default_report_directory() -> PathBuf {
-    std::env::temp_dir().join("rusty-teams-test-call-reports")
+    std::env::temp_dir().join("teamrust-test-call-reports")
 }
 
 /// Books writes of one call report and hands them to its writer task.

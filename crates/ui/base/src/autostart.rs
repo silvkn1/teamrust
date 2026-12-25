@@ -4,10 +4,10 @@ use std::path::Path;
 pub const AUTOSTART_FLAG: &str = "--autostart";
 const BACKGROUND_META_KEY: &str = "startup.open_in_background";
 #[cfg(any(all(not(windows), not(target_os = "macos")), test))]
-const ENTRY_ID: &str = "rusty-teams";
+const ENTRY_ID: &str = "teamrust";
 /// The bundle id. System Settings > Login Items lists the agent under the app.
 #[cfg(any(target_os = "macos", test))]
-const BUNDLE_ID: &str = "app.rusty-teams.teams";
+const BUNDLE_ID: &str = "app.teamrust.teams";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub struct StartupSettings {
@@ -177,7 +177,7 @@ fn installed_executable() -> io::Result<std::path::PathBuf> {
     let executable = std::env::current_exe()?;
     if is_translocated(&executable) {
         return Err(io::Error::other(
-            "move Rusty Teams to the Applications folder first",
+            "move teamrust to the Applications folder first",
         ));
     }
     Ok(executable)
@@ -277,7 +277,7 @@ fn ensure_allowed(path: &Path) -> io::Result<()> {
     // SAFETY: a class method without arguments.
     unsafe { objc2_service_management::SMAppService::openSystemSettingsLoginItems() };
     Err(io::Error::other(
-        "allow Rusty Teams under System Settings > General > Login Items",
+        "allow teamrust under System Settings > General > Login Items",
     ))
 }
 
@@ -419,10 +419,10 @@ mod tests {
             command,
             format!("\"/opt/rusty teams/teams\" {AUTOSTART_FLAG}")
         );
-        let entry = desktop_entry("Rusty Teams", Path::new("/opt/teams"));
+        let entry = desktop_entry("teamrust", Path::new("/opt/teams"));
         assert!(entry.starts_with("[Desktop Entry]\n"));
         assert!(entry.contains(&format!("Exec=\"/opt/teams\" {AUTOSTART_FLAG}\n")));
-        assert!(entry.contains("Name=Rusty Teams\n"));
+        assert!(entry.contains("Name=teamrust\n"));
     }
 
     #[test]
@@ -432,15 +432,15 @@ mod tests {
             command_with(Path::new("/opt/teams"), &account),
             format!("\"/opt/teams\" --account work {AUTOSTART_FLAG}")
         );
-        assert_eq!(entry_file_name(None), "rusty-teams.desktop");
-        assert_eq!(entry_file_name(Some("work")), "rusty-teams-work.desktop");
+        assert_eq!(entry_file_name(None), "teamrust.desktop");
+        assert_eq!(entry_file_name(Some("work")), "teamrust-work.desktop");
     }
 
     #[test]
     fn a_nix_install_starts_by_name_so_an_update_keeps_the_entry_working() {
         let store_path =
             Path::new("/nix/store/0c9yrd3m1s3jvw0fsgnmj4bz4ga7bykq-rusty-teams-0.7.0/bin/teams");
-        let entry = desktop_entry("Rusty Teams", &stable_executable(store_path.to_path_buf()));
+        let entry = desktop_entry("teamrust", &stable_executable(store_path.to_path_buf()));
         assert!(entry.contains(&format!("Exec=\"teams\" {AUTOSTART_FLAG}\n")));
         assert_eq!(
             stable_executable("/usr/bin/teams".into()),
@@ -456,7 +456,7 @@ mod tests {
     #[test]
     fn native_entry_keeps_existing_serializer_for_path_with_equals() {
         let executable = Path::new("/opt/rusty-teams=stable/teams").to_path_buf();
-        let entry = super::login_entry("Rusty Teams", executable).unwrap();
+        let entry = super::login_entry("teamrust", executable).unwrap();
         assert!(entry.contains("Exec=\"/opt/rusty-teams=stable/teams\" --autostart\n"));
     }
 
@@ -464,7 +464,7 @@ mod tests {
     #[test]
     fn appimage_entry_preserves_special_filename_characters() {
         let executable = Path::new(r#"/home/user/Rusty 100% "Stable" \ Build.AppImage"#);
-        let entry = super::appimage_entry("Rusty Teams", executable).unwrap();
+        let entry = super::appimage_entry("teamrust", executable).unwrap();
         assert!(entry.contains(
             r#"Exec=env -- "/home/user/Rusty 100%% \\"Stable\\" \\\\ Build.AppImage" --autostart"#
         ));
@@ -482,9 +482,7 @@ mod tests {
         ] {
             let path = Path::new(std::ffi::OsStr::from_bytes(bytes));
             assert_eq!(
-                super::appimage_entry("Rusty Teams", path)
-                    .unwrap_err()
-                    .kind(),
+                super::appimage_entry("teamrust", path).unwrap_err().kind(),
                 std::io::ErrorKind::InvalidInput
             );
         }
@@ -514,17 +512,14 @@ mod tests {
 
     #[test]
     fn a_mac_login_item_is_a_launch_agent_that_runs_the_app_at_login() {
-        assert_eq!(launch_agent_label(None), "app.rusty-teams.teams");
-        assert_eq!(
-            launch_agent_label(Some("work")),
-            "app.rusty-teams.teams-work"
-        );
+        assert_eq!(launch_agent_label(None), "app.teamrust.teams");
+        assert_eq!(launch_agent_label(Some("work")), "app.teamrust.teams-work");
         let agent = launch_agent(
-            "app.rusty-teams.teams-work",
+            "app.teamrust.teams-work",
             Path::new("/Applications/R&D/Rusty Teams.app/Contents/MacOS/teams"),
             &["--account".to_owned(), "work".to_owned()],
         );
-        assert!(agent.contains("<string>app.rusty-teams.teams-work</string>"));
+        assert!(agent.contains("<string>app.teamrust.teams-work</string>"));
         let arguments = [
             "/Applications/R&amp;D/Rusty Teams.app/Contents/MacOS/teams",
             "--account",
@@ -536,7 +531,7 @@ mod tests {
         assert!(agent.contains(&format!("    <array>\n{arguments}    </array>\n")));
         assert!(agent.contains("<key>RunAtLoad</key>\n    <true/>"));
         assert!(agent.contains("<key>AbandonProcessGroup</key>\n    <true/>"));
-        assert!(agent.contains("<string>app.rusty-teams.teams</string>\n</dict>"));
+        assert!(agent.contains("<string>app.teamrust.teams</string>\n</dict>"));
     }
 
     #[test]

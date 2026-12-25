@@ -352,7 +352,7 @@ pub fn render_nav(
                                 .text_size(theme::text_small())
                                 .font_weight(FontWeight::SEMIBOLD)
                                 .text_color(theme::text_muted())
-                                .child("RUSTY TEAMS"),
+                                .child("TEAMRUST"),
                         )
                         .child(group(rusty))
                 }),

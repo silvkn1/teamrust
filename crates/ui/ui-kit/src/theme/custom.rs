@@ -1,4 +1,4 @@
-//! Color schemes read from the user's theme files in `~/.config/rusty-teams/themes`.
+//! Color schemes read from the user's theme files in `~/.config/teamrust/themes`.
 //!
 //! A theme file is flat TOML with `key = "#rrggbb"` lines. The keys are named after what the
 //! app uses them for, see `docs/decisions/0054-theme-files.md`:
@@ -38,12 +38,12 @@ pub struct ThemeSource {
 
 static INSTALLED: Mutex<Option<Vec<ThemeSource>>> = Mutex::new(None);
 
-/// Where the user's own theme files live: `~/.config/rusty-teams/themes` on Linux.
+/// Where the user's own theme files live: `~/.config/teamrust/themes` on Linux.
 pub fn themes_dir() -> Option<PathBuf> {
     if let Some(path) = std::env::var_os(THEMES_DIR_ENV).filter(|path| !path.is_empty()) {
         return Some(PathBuf::from(path));
     }
-    directories::BaseDirs::new().map(|base| base.config_dir().join("rusty-teams").join("themes"))
+    directories::BaseDirs::new().map(|base| base.config_dir().join("teamrust").join("themes"))
 }
 
 /// Reads the themes from adapters and the user's theme files. Slow enough (file system) to keep off the UI thread.

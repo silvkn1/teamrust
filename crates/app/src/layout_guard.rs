@@ -8,6 +8,8 @@ const WIDGETS_FILE: &str = "widgets.rs";
 const SCAN_ALLOWLIST: &[(&str, &str)] = &[
     ("views/toolbar_placement.rs", ".top(px(-SLOT_HEIGHT))"),
     ("views/conversation.rs", ".bottom(px(-1.))"),
+    // The typing dots hop by two pixels inside their bubble.
+    ("views/conversation.rs", ".top(px(-TYPING_DOT_RISE * wave))"),
 ];
 
 fn source_roots() -> Vec<PathBuf> {

@@ -4,23 +4,25 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::adaptive_card::cards_view;
 use super::attachments::{
     FileActions, ImageActions, attachments_view, message_body_with_trailing_room, table_image_width,
 };
 use super::avatar::{bot_avatar, person_avatar, with_presence};
+use super::bubble_motion::Typeset;
 use super::call_card::{CallActions, call_card_row};
-use super::jumbo_emoji::jumbo_row;
+use super::jumbo_emoji::{EMOTICON_SIZE, GLYPH_SIZE, jumbo_row};
 use super::link_preview::{link_preview_card, meeting_join_chip};
 use super::message_actions::{MessageMenu, ReactionAdder, message_toolbar};
-use super::message_appear::{AppearKind, appear};
+use super::message_appear::{AppearKind, Appearing, BubbleMotion, appear_frame, bubble_in_motion};
 use super::profile_card::{opens_profile, opens_profile_on_avatar};
 use super::reaction_picker::PickHandler;
 use super::reaction_pills::{ReactionControls, reaction_pills};
 use super::reaction_proposal_pill::{ReactionPill, reaction_pill};
 use super::scheduled_toolbar::{ScheduledMenu, scheduled_toolbar};
+use super::send_flight::{SendLook, TextProbe, flight_text};
 use super::toolbar_placement::{HoverChange, TimelineBounds, ToolbarOverflow, placed_toolbar};
 use super::translation_line::{TranslationActions, translation_line};
 use super::widgets::{icon, symbol};
@@ -79,6 +81,7 @@ const COMPACT_SERIES_START_GAP: f32 = 4.;
 const COMPACT_SERIES_GAP: f32 = 1.;
 const COMPACT_BUBBLE_PADDING_Y: f32 = 4.;
 pub(super) const BODY_SIZE: f32 = 13.5;
+const BODY_LINE_HEIGHT: f32 = 1.45;
 const MAX_WIDTH_RATIO: f32 = 0.7;
 /// A message with a table may take nearly the whole row before the table wraps, as in Teams.
 const TABLE_WIDTH_RATIO: f32 = 0.9;
@@ -152,7 +155,7 @@ pub struct RowActions {
     pub undo_delete: SharedRowAction,
     pub compact: bool,
     pub status_icons: StatusIcons,
-    pub appear: Option<AppearKind>,
+    pub appear: Option<Appearing>,
 }
 
 /// The message a right press landed on. Where right-click acts on the release (see `on_right_click`),
@@ -419,7 +422,7 @@ fn bubble(
                 .py(px(bubble_padding_y(extras.compact)))
         })
         .text_size(px(BODY_SIZE))
-        .line_height(relative(1.45));
+        .line_height(relative(BODY_LINE_HEIGHT));
     if row.deleted {
         return element
             .border_1()
@@ -429,8 +432,17 @@ fn bubble(
     }
     let failed = matches!(row.delivery, Delivery::Failed(_));
     let scheduled = matches!(row.delivery, Delivery::Scheduled(_));
+    let (probe, meta_opacity) = match &extras.motion {
+        Some(BubbleMotion::Send(look)) => (
+            Some(look.text.clone()),
+            Some(look.flight.meta_opacity(Instant::now())),
+        ),
+        _ => (None, None),
+    };
+    // The send animation paints the fill itself, on its way from the composer.
+    let flying = probe.is_some();
     element = element
-        .when(!scheduled && jumbo.is_none(), |bubble| {
+        .when(!scheduled && jumbo.is_none() && !flying, |bubble| {
             bubble.bg(if own && !failed {
                 theme::bubble_own()
             } else {
@@ -454,6 +466,11 @@ fn bubble(
     });
     let has_reactions = !row.reactions.is_empty();
     let saved = extras.saved;
+    let status_icons = extras.status_icons;
+    let meta = || {
+        bubble_meta(row, index, own, saved, status_icons)
+            .when_some(meta_opacity, |meta, opacity| meta.opacity(opacity))
+    };
     let mut content = v_flex().gap(px(6.));
     content = content.children(importance_header(row, extras.compact));
     if row.forwarded {
@@ -494,9 +511,20 @@ fn bubble(
     // line, so the time goes to the bottom left there instead of over the first letters.
     let meta_left = meta_inline && row.blocks.last().is_some_and(Block::ends_rtl);
     if let Some(jumbo) = jumbo {
-        content = content.child(jumbo_row(&row.key, jumbo, right_aligned, directory, cx));
+        let emoji = jumbo_row(
+            &row.key,
+            jumbo,
+            right_aligned,
+            probe.is_some(),
+            directory,
+            cx,
+        );
+        content = content.child(match probe {
+            Some(probe) => flight_text(emoji, probe),
+            None => emoji.into_any_element(),
+        });
     } else if has_text(row) {
-        content = content.children(message_body_with_trailing_room(
+        let body = message_body_with_trailing_room(
             &row.blocks,
             &row.images,
             &row.local_images,
@@ -507,7 +535,12 @@ fn bubble(
             directory,
             extras.open_image.as_ref(),
             cx,
-        ));
+        );
+        content = match probe {
+            // One element around the text, spaced as it is in the content.
+            Some(probe) => content.child(flight_text(v_flex().gap(px(6.)).children(body), probe)),
+            None => content.children(body),
+        };
     }
     content = content.children(attachments);
     content = content.children(
@@ -548,15 +581,13 @@ fn bubble(
                     h_flex()
                         .flex_none()
                         .mb(px(META_BOTTOM_INSET - bubble_padding_y(extras.compact)))
-                        .child(bubble_meta(row, index, own, saved, extras.status_icons)),
+                        .child(meta()),
                     jumbo.is_some(),
                 )),
         );
     } else if !meta_inline {
         content = content.child(shifted_right(
-            h_flex()
-                .justify_end()
-                .child(bubble_meta(row, index, own, saved, extras.status_icons)),
+            h_flex().justify_end().child(meta()),
             jumbo.is_some(),
         ));
     }
@@ -568,8 +599,7 @@ fn bubble(
         } else {
             placed.right(px(META_RIGHT_INSET))
         };
-        element =
-            element.child(placed.child(bubble_meta(row, index, own, saved, extras.status_icons)));
+        element = element.child(placed.child(meta()));
     }
     let toolbar_overflow = if right_aligned {
         ToolbarOverflow::Left
@@ -613,6 +643,7 @@ struct BubbleExtras {
     compact: bool,
     highlighted: bool,
     status_icons: StatusIcons,
+    motion: Option<BubbleMotion>,
 }
 
 fn agent_chip(run: Option<AgentRun>) -> Option<Div> {
@@ -955,7 +986,11 @@ fn left_row(
             ),
         );
     }
-    column = column.child(bubble(row, index, own, directory, extras, cx));
+    let motion = extras.motion.clone();
+    column = column.child(bubble_in_motion(
+        bubble(row, index, own, directory, extras, cx),
+        motion,
+    ));
     column = column.children(agent_chip(agent_run));
     column = column.children(reaction_proposal.map(|pill| reaction_pill(pill, &row.key)));
     column = column.children(translation_line(row, index, translation.as_ref()));
@@ -1008,6 +1043,7 @@ fn own_row(
     let agent_run = extras.agent_run.take();
     let reaction_proposal = extras.reaction_proposal.take();
     let mut column = v_flex().w_full().items_end().gap(px(2.));
+    let motion = extras.motion.clone();
     column = column.child(
         h_flex().w_full().justify_end().child(
             div()
@@ -1020,7 +1056,10 @@ fn own_row(
                     directory,
                     cx,
                 ))
-                .child(bubble(row, index, true, directory, extras, cx)),
+                .child(bubble_in_motion(
+                    bubble(row, index, true, directory, extras, cx),
+                    motion,
+                )),
         ),
     );
     column = column.children(agent_chip(agent_run));
@@ -1080,8 +1119,9 @@ pub fn render_message_row(
         undo_delete,
         compact,
         status_icons,
-        appear: appear_kind,
+        appear: appearing,
     } = actions;
+    let appearing = appearing.filter(|appearing| !cx.reduce_motion() && appearing.moving());
     let extras = BubbleExtras {
         hover: hovered,
         menu,
@@ -1099,6 +1139,9 @@ pub fn render_message_row(
         compact,
         highlighted,
         status_icons,
+        motion: appearing
+            .as_ref()
+            .and_then(|appearing| bubble_motion(row, appearing, compact)),
     };
     let right_aligned = is_right_aligned(row.own, compact);
     let spacing = px(row_spacing(row.series.has_prev, compact));
@@ -1114,8 +1157,8 @@ pub fn render_message_row(
     } else {
         left_row(row, index, app, bot.as_ref(), delivery, extras, cx)
     };
-    let body = match appear_kind.filter(|_| !cx.reduce_motion()) {
-        Some(kind) => appear(body, &row.key, kind).into_any_element(),
+    let body = match &appearing {
+        Some(appearing) => row_in_motion(body, appearing).into_any_element(),
         None => body.into_any_element(),
     };
     let checked = select.as_ref().is_some_and(|select| select.checked);
@@ -1138,6 +1181,61 @@ pub fn render_message_row(
                 .child(body),
         )
         .into_any_element()
+}
+
+fn bubble_motion(row: &MessageRow, appearing: &Appearing, compact: bool) -> Option<BubbleMotion> {
+    let flight = match appearing.kind {
+        AppearKind::Incoming => return Some(BubbleMotion::Receive(appearing.since)),
+        AppearKind::Own => appearing.flight.clone()?,
+    };
+    // A message that failed or was deleted on the way is shown as it is.
+    if row.deleted || !matches!(row.delivery, Delivery::Sending | Delivery::Delivered) {
+        flight.end();
+        return None;
+    }
+    let corners = row_bubble_corners(row.own, compact, row.series);
+    let type_set = match row.jumbo {
+        Some(_) => Typeset {
+            line_height: EMOTICON_SIZE,
+            font_size: GLYPH_SIZE,
+        },
+        None => Typeset {
+            line_height: BODY_SIZE * BODY_LINE_HEIGHT,
+            font_size: BODY_SIZE,
+        },
+    };
+    Some(BubbleMotion::Send(SendLook {
+        flight,
+        fill: row.jumbo.is_none().then(theme::bubble_own),
+        corners: gpui_kit::Corners {
+            top_left: px(corners.top_left),
+            top_right: px(corners.top_right),
+            bottom_right: px(corners.bottom_right),
+            bottom_left: px(corners.bottom_left),
+        },
+        type_set,
+        text: TextProbe::default(),
+    }))
+}
+
+/// Moves and fades the whole row. A message sent from the composer only moves its bubble.
+fn row_in_motion(body: Div, appearing: &Appearing) -> Div {
+    if appearing.flight.is_some() {
+        return body;
+    }
+    let frame = appear_frame(appearing.kind, appearing.progress());
+    body.relative()
+        .left(px(frame.offset_x))
+        .top(px(frame.offset_y))
+        .opacity(frame.opacity)
+        .child(
+            canvas(
+                |_, window, _| window.request_animation_frame(),
+                |_, _, _, _| {},
+            )
+            .absolute()
+            .size_0(),
+        )
 }
 
 fn selectable_body(select: RowSelect, index: usize, body: impl IntoElement) -> Stateful<Div> {

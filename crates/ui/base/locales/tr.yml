@@ -41,7 +41,7 @@ common:
   unknown: Bilinmiyor
 notice:
   generic_detail: "Bir sorun oluştu: %{detail}"
-  refused_org_no_sign_in: "%{name}, Rusty Teams'in burada henüz gösteremediği bir oturum açma istiyor; bu yüzden ana kuruluşunuz açık"
+  refused_org_no_sign_in: "%{name}, teamrust'ın burada henüz gösteremediği bir oturum açma istiyor; bu yüzden ana kuruluşunuz açık"
   refused_org: "%{name} için oturum açma tamamlanmadı; bu yüzden ana kuruluşunuz açık. Yeniden denemek için tekrar %{name} kuruluşuna geçin."
   personal_reaction_unavailable: "Kişisel Teams Free'de henüz kullanılamıyor: tepki gönderilmedi"
   personal_delete_unavailable: "Kişisel Teams Free'de henüz kullanılamıyor: ileti silinmedi"
@@ -129,7 +129,7 @@ settings:
     create_bundle_detail: Bu bilgisayardaki temizlenmiş tanılama verileri ve son arama raporları
     create_bundle_button: Oluştur
     open_issue: GitHub issue
-    open_issue_detail: danieldaeschle/rusty-teams'i önceden doldurulmuş bir taslakla açar
+    open_issue_detail: silvkn1/teamrust'i önceden doldurulmuş bir taslakla açar
     open_issue_button: Aç
     copy_summary: İstemci özeti
     copy_summary_detail: Issue'da kullanılan İngilizce bloğun aynısını kopyalayın
@@ -342,15 +342,15 @@ settings:
     show_preview: İleti önizlemesini göster
     channel_mentions: Kanal @bahsetmeleri
     everyone_mentions: Sohbetteki herkese yönelik @bahsetmeler
-    in_app_only: "Bildirimleri yalnızca Rusty Teams içinde göster"
+    in_app_only: "Bildirimleri yalnızca teamrust içinde göster"
     in_app_only_detail: "Kartlar ana pencerenin köşesinde görünür; ayrı pencere veya masaüstü bildirimi açılmaz. Yalnızca pencere ekrandayken görülür"
     personal_mentions: Kişisel @bahsetmeler
     show_preview_detail: "Kapalı: yalnızca \"Yeni ileti\""
     team_mentions: Ekip @bahsetmeleri
   appearance:
     color_scheme: Renk şeması
-    color_scheme_detail: Rusty Teams için kullanılacak renkler
-    color_scheme_detail_custom: "Rusty Teams için kullanılacak renkler. Kendi şemalarınızı %{path} içine .toml dosyaları olarak ekleyin"
+    color_scheme_detail: teamrust için kullanılacak renkler
+    color_scheme_detail_custom: "teamrust için kullanılacak renkler. Kendi şemalarınızı %{path} içine .toml dosyaları olarak ekleyin"
     theme: Tema
     theme_detail: Teams için kullanılacak tema
     theme_detail_locked_light: Bu renk şeması her zaman açıktır. Yüksek karşıtlık yine geçerlidir
@@ -360,12 +360,12 @@ settings:
     theme_dark: Koyu
     theme_high_contrast: Yüksek karşıtlık
     font: Yazı tipi
-    font_detail: Rusty Teams yazı tipi
+    font_detail: teamrust yazı tipi
     font_teams: Teams yazı tipi
     font_system: Sistem yazı tipi
     language:
       title: Dil
-      detail: Rusty Teams ve denetimler için dil
+      detail: teamrust ve denetimler için dil
       follow_system: Sistemi izle
     region:
       title: Bölge
@@ -467,7 +467,7 @@ settings:
     not_installed: Yüklü değil
     note_direct: Agent'lar yalnızca burada izin verileni görür. İnceleme olmadan sizin adınıza gönderirler.
     note_review: Agent'lar yalnızca burada izin verileni görür. Hiçbir zaman göndermezler - siz gönderirsiniz.
-    off: Kapalı - agent'lar Rusty Teams'e ulaşamaz
+    off: Kapalı - agent'lar teamrust'a ulaşamaz
     out_of_date: Güncel değil - Güncelle
     port: Bağlantı noktası
     port_detail: Yalnızca bu bilgisayar bağlanabilir
@@ -591,8 +591,8 @@ notify:
   sent_picture: Bir resim gönderdi
   ends_current_call: Kabul etmek mevcut aramayı sonlandırır
 install:
-  title: Rusty Teams yüklensin mi?
-  body: Rusty Teams %{folder} klasörüne yerleştirilsin ve uygulama menüsüne eklensin mi?
+  title: teamrust yüklensin mi?
+  body: teamrust %{folder} klasörüne yerleştirilsin ve uygulama menüsüne eklensin mi?
   move: Yükle
   not_now: Şimdi değil
   dont_ask: Bir daha sorma
@@ -602,7 +602,7 @@ install:
   menu_title: Uygulama menüsü
   installed_detail: "%{folder} konumuna yüklendi"
   other_copy_detail: "%{folder} konumunda başka bir derleme yüklü"
-  not_installed_detail: Yüklü değil. Yükle, Rusty Teams'i uygulama menüsüne ekler
+  not_installed_detail: Yüklü değil. Yükle, teamrust'ı uygulama menüsüne ekler
   replace: Bu derlemeyle değiştir
   remove: Kaldır
   ask_on_start: Başlangıçta yüklemeyi sor
@@ -618,16 +618,16 @@ install:
   nightly_updates_detail: "Nightly ve ön sürümleri de öner"
   nightly_updates_stay_detail: "Daha yeni bir kararlı sürüm çıkana kadar bu sürümde kalır"
   update_available_title: Güncelleme mevcut
-  update_available_body: Rusty Teams %{version} kullanılabilir. Sizdeki sürüm %{current}.
+  update_available_body: teamrust %{version} kullanılabilir. Sizdeki sürüm %{current}.
   update_now: Güncelle
   update_downloading: "%{version} indiriliyor... %{percent}%"
   hide: Gizle
   update_ready_title: Güncelleme hazır
-  update_ready_body: "%{version} indirildi. Güncellemeyi tamamlamak için Rusty Teams'i yeniden başlatın."
+  update_ready_body: "%{version} indirildi. Güncellemeyi tamamlamak için teamrust'ı yeniden başlatın."
   later: Sonra
   restart_now: Şimdi yeniden başlat
   open_release: Sürümü aç
-  up_to_date: Rusty Teams güncel
+  up_to_date: teamrust güncel
   update_failed: "Güncelleme denetimi başarısız oldu: %{detail}"
   download_failed: "Güncelleme indirilemedi: %{detail}"
 calls:
@@ -1391,7 +1391,7 @@ agents:
 auth:
   sign_in: Oturum aç
   splash:
-    starting: Rusty Teams başlatılıyor
+    starting: teamrust başlatılıyor
     signing_in: Oturum açılıyor
     opening_browser: Oturum açmak için tarayıcı açılıyor…
     awaiting_browser: Açılan tarayıcı penceresinde Teams'te oturum açın

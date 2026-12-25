@@ -667,6 +667,41 @@ pub fn send_in_chat(
     (chat, record)
 }
 
+/// Who answers the echo of a message sent in `chat`: the first member other than the user.
+pub fn echo_partner(chat: &ChatRecord) -> Option<(String, String)> {
+    chat.members.iter().find_map(|member| {
+        let user_id = member.user_id.as_deref()?;
+        (user_id != DEMO_USER_ID).then(|| (user_id.to_owned(), member.display_name.clone()))
+    })
+}
+
+/// The made-up answer of [`echo_partner`].
+pub fn echo_reply(
+    chat: &ChatRecord,
+    (user_id, name): &(String, String),
+    now: DateTime<Utc>,
+) -> (ChatRecord, MessageRecord) {
+    const ANSWER: &str = "Got it, thanks!";
+    let mut chat = chat.clone();
+    chat.last_message_at = Some(now);
+    chat.preview_at = Some(now);
+    chat.last_message_preview = Some(ANSWER.to_owned());
+    chat.last_message_sender_id = Some(user_id.clone());
+    chat.last_message_sender_name = Some(name.clone());
+    chat.last_message_deleted = false;
+    let record = message(
+        &chat.id,
+        &format!("demo-reply-{}", now.timestamp_millis()),
+        None,
+        (user_id, name),
+        now,
+        &format!("<p>{ANSWER}</p>"),
+        "[]",
+        false,
+    );
+    (chat, record)
+}
+
 pub fn new_chat(
     existing: &[ChatRecord],
     people: &[(String, String)],
@@ -704,7 +739,7 @@ pub fn new_chat(
 }
 
 fn image_directory() -> PathBuf {
-    std::env::temp_dir().join("rusty-teams-demo")
+    std::env::temp_dir().join("teamrust-demo")
 }
 
 fn searchable_file(name: &str, author: &str) -> SearchFile {

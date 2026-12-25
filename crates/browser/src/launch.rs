@@ -1097,7 +1097,7 @@ mod tests {
         ArgumentSpec {
             port: 9222,
             pipe: false,
-            profile: r"C:\p\rusty-teams-chrome",
+            profile: r"C:\p\teamrust-chrome",
             headless,
             user_agent: "UA",
             start_urls: urls,
@@ -1138,7 +1138,7 @@ mod tests {
             &arguments[..7],
             [
                 "--remote-debugging-port=9222",
-                r"--user-data-dir=C:\p\rusty-teams-chrome",
+                r"--user-data-dir=C:\p\teamrust-chrome",
                 "--no-first-run",
                 "--no-default-browser-check",
                 "--headless=new",
@@ -1176,7 +1176,7 @@ mod tests {
             [
                 "--remote-debugging-port=9222",
                 "--profile",
-                r"C:\p\rusty-teams-chrome",
+                r"C:\p\teamrust-chrome",
                 "--no-remote",
                 "--headless",
                 "--window-size=1400,1000",
@@ -1279,14 +1279,13 @@ mod tests {
     #[test]
     fn a_flatpak_browser_gets_the_profile_folder_only_from_the_flatpak_app() {
         let chromium = Path::new("/var/lib/flatpak/exports/bin/org.chromium.Chromium");
-        let profile =
-            "/home/joe/.var/app/io.github.danieldaeschle.RustyTeams/data/rusty-teams-chrome";
+        let profile = "/home/joe/.var/app/io.github.danieldaeschle.RustyTeams/data/teamrust-chrome";
         assert_eq!(
             browser_program(chromium, profile, true),
             [
                 "flatpak",
                 "run",
-                "--filesystem=/home/joe/.var/app/io.github.danieldaeschle.RustyTeams/data/rusty-teams-chrome:create",
+                "--filesystem=/home/joe/.var/app/io.github.danieldaeschle.RustyTeams/data/teamrust-chrome:create",
                 "org.chromium.Chromium",
             ]
         );
@@ -1295,8 +1294,8 @@ mod tests {
             [OsString::from(chromium)]
         );
         assert_eq!(
-            browser_program(chromium, "/home/a:b\\c/rusty-teams-chrome", true)[2],
-            "--filesystem=/home/a\\:b\\\\c/rusty-teams-chrome:create"
+            browser_program(chromium, "/home/a:b\\c/teamrust-chrome", true)[2],
+            "--filesystem=/home/a\\:b\\\\c/teamrust-chrome:create"
         );
         let native = Path::new("/usr/bin/chromium");
         assert_eq!(

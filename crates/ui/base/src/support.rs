@@ -9,8 +9,8 @@ pub const CALL_REPORTS_DIR: &str = "call-reports";
 pub const CALL_DUMPS_DIR: &str = "call-dumps";
 pub const CRASH_LOG_FILE: &str = "crash.log";
 
-/// Upstream tracker — fork mirror has Issues disabled.
-pub const GITHUB_ISSUES_NEW: &str = "https://github.com/danieldaeschle/rusty-teams/issues/new";
+/// The fork's own tracker, so reports never reach the upstream project.
+pub const GITHUB_ISSUES_NEW: &str = "https://github.com/silvkn1/teamrust/issues/new";
 
 /// Runtime facts for Help, `client.md`, clipboard, and issue drafts. English keys only.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -189,8 +189,7 @@ fn timezone_name() -> String {
         .unwrap_or_else(|| format!("{}", chrono::Local::now().offset()))
 }
 
-/// OS local application data root for `RustyTeams`, or `RustyTeams-<account>` for a named
-/// account (`ms-teams-linux` until its folder could move, see `store::account`).
+/// OS local application data root for `teamrust`, or `teamrust-<account>` for a named account.
 pub fn local_data_dir() -> Option<PathBuf> {
     store::account::process().data_local_dir()
 }
@@ -423,7 +422,7 @@ pub fn install_panic_diagnostics_hook() {
 }
 
 pub fn readme_text() -> &'static str {
-    "Attach the files in this folder to a GitHub issue on danieldaeschle/rusty-teams.\n\
+    "Attach the files in this folder to a GitHub issue on silvkn1/teamrust.\n\
      The app store, cookies, and tokens are not included.\n"
 }
 
@@ -447,8 +446,8 @@ mod tests {
             audio_input: "Default device".into(),
             audio_output: "Default device".into(),
             camera: "none".into(),
-            logs_root: "/tmp/ms-teams-linux".into(),
-            support_bundles_root: "/tmp/ms-teams-linux/support-bundles".into(),
+            logs_root: "/tmp/teamrust".into(),
+            support_bundles_root: "/tmp/teamrust/support-bundles".into(),
         }
     }
 
@@ -464,8 +463,8 @@ mod tests {
         );
         assert!(text.contains("- Signed in: yes"));
         assert!(text.contains("- Call reports: no"));
-        assert!(text.contains("- Logs root: /tmp/ms-teams-linux"));
-        assert!(text.contains("- Support bundles: /tmp/ms-teams-linux/support-bundles"));
+        assert!(text.contains("- Logs root: /tmp/teamrust"));
+        assert!(text.contains("- Support bundles: /tmp/teamrust/support-bundles"));
         assert!(!text.contains('@'));
     }
 
@@ -508,7 +507,7 @@ mod tests {
         assert_eq!(CALL_DUMPS_DIR, "call-dumps");
         assert_eq!(CRASH_LOG_FILE, "crash.log");
         assert_eq!(diagnostics::DIAGNOSTICS_FILE, "diagnostics.log");
-        let root = PathBuf::from("/data/ms-teams-linux");
+        let root = PathBuf::from("/data/teamrust");
         assert_eq!(
             support_bundles_directory(&root),
             root.join("support-bundles")
@@ -519,9 +518,7 @@ mod tests {
     fn issue_url_encodes_spaces_and_newlines() {
         let info = sample_client();
         let bundle = SupportBundlePaths {
-            directory: PathBuf::from(
-                "/tmp/ms-teams-linux/support-bundles/support-20260101T000000Z",
-            ),
+            directory: PathBuf::from("/tmp/teamrust/support-bundles/support-20260101T000000Z"),
             folder_name: "support-20260101T000000Z".into(),
         };
         let url = issue_url(&info, &bundle);

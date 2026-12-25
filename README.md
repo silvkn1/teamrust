@@ -1,3 +1,22 @@
+# teamrust
+
+teamrust is a personal fork of [Rusty Teams](https://github.com/danieldaeschle/rusty-teams) by Daniel Daeschle, under the same [MIT license](LICENSE). What differs:
+
+- its own name and data folder, so it runs next to Rusty Teams without sharing its data or sign-in
+- iOS-like bubble animations
+
+It is not affiliated with or endorsed by Microsoft or the original project.
+
+Try it with demo data, without signing in:
+
+```sh
+cargo run -p app -- --demo
+```
+
+The rest of this page is the original README. Its install commands and downloads get Rusty Teams, not this fork.
+
+---
+
 <div align="center">
 
 <img src="crates/app/assets/icon/teams-fast-256.png" alt="Rusty Teams logo" width="112">

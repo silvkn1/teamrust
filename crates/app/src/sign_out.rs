@@ -1162,8 +1162,8 @@ mod tests {
 
     #[test]
     fn leftover_profiles_stay_out_of_the_count_only_marker() {
-        let data_dir = PathBuf::from("/home/joe/.local/share/RustyTeams");
-        let profile = PathBuf::from("/home/joe/snap/firefox/common/rusty-teams-firefox");
+        let data_dir = PathBuf::from("/home/joe/.local/share/teamrust");
+        let profile = PathBuf::from("/home/joe/snap/firefox/common/teamrust-firefox");
         let cache = data_dir.join("cache.sqlite3");
         let (account, leftover) = split_leftover(vec![cache.clone(), profile.clone()], &data_dir);
         assert_eq!(account, [cache]);
@@ -1280,10 +1280,10 @@ mod tests {
         .collect();
         let mut expected = Vec::new();
         for name in [
-            "rusty-teams-chrome",
-            "rusty-teams-firefox",
-            "rusty-teams-chrome-personal",
-            "rusty-teams-firefox-personal",
+            "teamrust-chrome",
+            "teamrust-firefox",
+            "teamrust-chrome-personal",
+            "teamrust-firefox-personal",
         ] {
             expected.extend([
                 format!("/data/{name}"),
@@ -1305,9 +1305,9 @@ mod tests {
             &folders,
         );
         for profile in [
-            "/home/joe/.var/app/org.chromium.Chromium/data/rusty-teams-chrome",
-            "/home/joe/.var/app/org.mozilla.firefox/data/rusty-teams-firefox",
-            "/home/joe/.var/app/org.mozilla.firefox/data/rusty-teams-firefox-personal",
+            "/home/joe/.var/app/org.chromium.Chromium/data/teamrust-chrome",
+            "/home/joe/.var/app/org.mozilla.firefox/data/teamrust-firefox",
+            "/home/joe/.var/app/org.mozilla.firefox/data/teamrust-firefox-personal",
         ] {
             assert!(
                 paths.contains(&std::path::PathBuf::from(profile)),
@@ -1333,8 +1333,8 @@ mod tests {
             &folders,
         );
         for profile in [
-            "/home/joe/snap/firefox/common/rusty-teams-firefox",
-            "/home/joe/snap/firefox/common/rusty-teams-firefox-personal",
+            "/home/joe/snap/firefox/common/teamrust-firefox",
+            "/home/joe/snap/firefox/common/teamrust-firefox-personal",
         ] {
             assert!(
                 paths.contains(&std::path::PathBuf::from(profile)),
@@ -1390,8 +1390,8 @@ mod tests {
             std::path::Path::new("/data"),
             &[],
         );
-        assert!(paths.contains(&PathBuf::from("/data/rusty-teams-chrome")));
-        assert!(paths.contains(&PathBuf::from("/data/rusty-teams-firefox")));
+        assert!(paths.contains(&PathBuf::from("/data/teamrust-chrome")));
+        assert!(paths.contains(&PathBuf::from("/data/teamrust-firefox")));
         assert!(
             !paths
                 .iter()
@@ -1829,7 +1829,7 @@ mod tests {
 
     #[test]
     fn a_set_aside_folder_is_retried_alone_and_not_with_the_account_files() {
-        let data_dir = PathBuf::from("/data/RustyTeams");
+        let data_dir = PathBuf::from("/data/teamrust");
         let set_aside =
             super::webview_folders(&data_dir).map(|folder| super::set_aside_path(&folder));
         let names = ["WebView2.removing", "WebView2-personal.removing"];

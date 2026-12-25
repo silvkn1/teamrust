@@ -423,6 +423,42 @@ mod keys {
         assert!(composer.read_with(&visual, |composer, _| composer.prefetched_channel.is_none()));
     }
 
+    fn submitted_from(cx: &mut TestAppContext, text: &str) -> Option<super::super::TypedText> {
+        let (handle, composer) = demo_composer(cx);
+        let mut visual = gpui_kit::VisualTestContext::from_window(handle, cx);
+        visual.update(|window, cx| {
+            composer.update(cx, |composer, cx| {
+                composer.set_conversation("chat-a", window, cx);
+                composer.set_text(text, window, cx);
+            });
+        });
+        // Twice: the box grows to its lines in the first frame.
+        visual.update(|window, cx| window.render_frame(cx));
+        visual.update(|window, cx| window.render_frame(cx));
+        visual.update(|window, cx| {
+            composer.update(cx, |composer, cx| {
+                composer.submit_current(window, cx);
+                let typed = composer.take_submitted_from();
+                assert_eq!(composer.take_submitted_from(), None, "taken once");
+                typed
+            })
+        })
+    }
+
+    #[gpui_kit::test]
+    fn a_submit_reports_where_its_lines_stood(cx: &mut TestAppContext) {
+        let typed = submitted_from(cx, "one\ntwo\nthree").expect("typed text");
+        assert_eq!(typed.lines, 3);
+        assert!(typed.middle < typed.bottom);
+        assert!(typed.left < typed.right);
+        assert!(typed.font_size > gpui_kit::px(10.));
+    }
+
+    #[gpui_kit::test]
+    fn a_submit_without_text_has_nothing_to_take_off_from(cx: &mut TestAppContext) {
+        assert_eq!(submitted_from(cx, "  \n "), None);
+    }
+
     #[gpui_kit::test]
     fn clicking_the_channel_editor_focuses_it_for_mentions(cx: &mut TestAppContext) {
         let (handle, composer) = demo_composer(cx);

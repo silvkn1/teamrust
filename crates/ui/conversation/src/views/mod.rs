@@ -1,4 +1,5 @@
 pub mod attachments;
+pub mod bubble_motion;
 pub mod call_card;
 pub mod call_controls;
 pub mod call_notice;
@@ -23,6 +24,7 @@ pub mod reaction_picker;
 pub mod reaction_pills;
 pub mod recap_tab;
 pub mod scheduled_toolbar;
+pub mod send_flight;
 pub mod shared_tab;
 pub mod thread_post;
 pub mod toolbar_placement;

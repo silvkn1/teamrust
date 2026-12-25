@@ -115,7 +115,7 @@ pub fn agent_homes(demo: bool) -> Homes {
         Homes {
             entries: vec![(
                 Location::Native,
-                std::env::temp_dir().join("rusty-teams-demo-home"),
+                std::env::temp_dir().join("teamrust-demo-home"),
             )],
         }
     } else {

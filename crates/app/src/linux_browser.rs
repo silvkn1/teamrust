@@ -2019,53 +2019,43 @@ mod tests {
         let mut firefox = chromium.clone();
         firefox.engine = browser::Engine::Firefox;
         for (config, account, context, profile) in [
-            (
-                &chromium,
-                None,
-                TeamsContext::Work,
-                "/data/rusty-teams-chrome",
-            ),
+            (&chromium, None, TeamsContext::Work, "/data/teamrust-chrome"),
             (
                 &chromium,
                 Some("work"),
                 TeamsContext::Work,
-                "/data/rusty-teams-chrome-work",
+                "/data/teamrust-chrome-work",
             ),
-            (
-                &firefox,
-                None,
-                TeamsContext::Work,
-                "/data/rusty-teams-firefox",
-            ),
+            (&firefox, None, TeamsContext::Work, "/data/teamrust-firefox"),
             (
                 &firefox,
                 Some("work"),
                 TeamsContext::Work,
-                "/data/rusty-teams-firefox-work",
+                "/data/teamrust-firefox-work",
             ),
             (
                 &chromium,
                 None,
                 TeamsContext::Personal,
-                "/data/rusty-teams-chrome-personal",
+                "/data/teamrust-chrome-personal",
             ),
             (
                 &chromium,
                 Some("work"),
                 TeamsContext::Personal,
-                "/data/rusty-teams-chrome-personal-work",
+                "/data/teamrust-chrome-personal-work",
             ),
             (
                 &firefox,
                 None,
                 TeamsContext::Personal,
-                "/data/rusty-teams-firefox-personal",
+                "/data/teamrust-firefox-personal",
             ),
             (
                 &firefox,
                 Some("work"),
                 TeamsContext::Personal,
-                "/data/rusty-teams-firefox-personal-work",
+                "/data/teamrust-firefox-personal-work",
             ),
         ] {
             let account = match account {

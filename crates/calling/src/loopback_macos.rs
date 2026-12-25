@@ -36,7 +36,7 @@ use crate::error::{Error, Result};
 use crate::pcm::{Downmix, MonoResampler, SampleQueue};
 
 /// The device that carries the tap. Private, but this app still finds it among its microphones.
-pub(crate) const DEVICE_NAME: &str = "Rusty Teams computer sound";
+pub(crate) const DEVICE_NAME: &str = "teamrust computer sound";
 const START_WAIT: Duration = Duration::from_millis(500);
 const STOP_CHECK: Duration = Duration::from_millis(50);
 const FORMAT_CHECK_EVERY: u32 = 20;
@@ -381,7 +381,7 @@ fn create_device(tap_uid: &NSString) -> Result<AudioObjectID> {
     );
     let taps = NSArray::from_retained_slice(&[tap]);
     let name = NSString::from_str(DEVICE_NAME);
-    let uid = NSString::from_str(&format!("app.rusty-teams.computer-sound.{tap_uid}"));
+    let uid = NSString::from_str(&format!("app.teamrust.computer-sound.{tap_uid}"));
     let properties = NSDictionary::<NSString, AnyObject>::from_slices(
         &[
             &*key(kAudioAggregateDeviceNameKey),

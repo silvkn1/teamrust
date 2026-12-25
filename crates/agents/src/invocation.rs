@@ -8,7 +8,7 @@ const WSL_PROGRAM: &str = "wsl.exe";
 const APP_STOP_SCRIPT: &str = r#"for p in $(pgrep -f -- "$1"); do c=$(tr '\0' ' ' </proc/$p/cmdline 2>/dev/null) || continue; case "$c" in *app-stop-marker*) continue;; esac; case "$c" in *" -p "*|*" --print "*) ;; *) continue;; esac; case "$c" in *--output-format*) ;; *) continue;; esac; case "$c" in *"--session-id $1 "*) kill -9 "$p";; *"--resume $1 "*) case "$c" in *--fork-session*) ;; *) kill -9 "$p";; esac;; esac; done"#;
 const SESSION_FLAG: &str = "--session-id {session_id}";
 const RESUME_FLAG: &str = "--resume {session_id}";
-const WSL_SCRIPT: &str = r#"case "$1" in "~"|"~/"*) dir="$HOME${1#\~}";; *) dir="$1";; esac; case "$dir" in */.rusty-teams/answer|*/.rusty-teams/build|*/.rusty-teams/build/*) mkdir -p "$dir" || exit;; esac; cd "$dir" && shift && exec "$@""#;
+const WSL_SCRIPT: &str = r#"case "$1" in "~"|"~/"*) dir="$HOME${1#\~}";; *) dir="$1";; esac; case "$dir" in */.teamrust/answer|*/.teamrust/build|*/.teamrust/build/*) mkdir -p "$dir" || exit;; esac; cd "$dir" && shift && exec "$@""#;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Invocation {
@@ -61,7 +61,7 @@ fn expand_home(path: &str) -> String {
 fn mcp_config_json(endpoint: &McpEndpoint) -> String {
     serde_json::json!({
         "mcpServers": {
-            "teams": {
+            "teamrust": {
                 "type": "http",
                 "url": endpoint.url,
                 "headers": {"Authorization": format!("Bearer {}", endpoint.token)},
@@ -204,7 +204,7 @@ pub fn build_invocation(
             // Codex has no --mcp-config. Replace the installed entry without hiding other servers.
             let url = serde_json::to_string(&endpoint.url).expect("a string serializes");
             tokens.push(format!(
-                "mcp_servers.teams={{url={url},bearer_token_env_var=\"RUSTY_TEAMS_MCP_TOKEN\"}}"
+                "mcp_servers.teamrust={{url={url},bearer_token_env_var=\"RUSTY_TEAMS_MCP_TOKEN\"}}"
             ));
             env.push(("RUSTY_TEAMS_MCP_TOKEN".to_string(), endpoint.token.clone()));
         } else {
@@ -463,7 +463,7 @@ mod tests {
             "-lc",
             WSL_SCRIPT,
             "sh",
-            "~/.rusty-teams/answer",
+            "~/.teamrust/answer",
             "claude",
             "-p",
             "--output-format",
@@ -472,7 +472,7 @@ mod tests {
             "--session-id",
             "sid-1",
             "--allowedTools",
-            "mcp__teams",
+            "mcp__teamrust",
         ]
         .map(String::from)
         .to_vec();
@@ -611,7 +611,7 @@ mod tests {
         assert!(!plan.run.args.iter().any(|arg| arg.contains("tok")));
         let json: serde_json::Value =
             serde_json::from_str(&std::fs::read_to_string(&expected_path).unwrap()).unwrap();
-        let server = &json["mcpServers"]["teams"];
+        let server = &json["mcpServers"]["teamrust"];
         assert_eq!(server["type"], "http");
         assert_eq!(server["url"], "http://127.0.0.1:9/mcp");
         assert_eq!(server["headers"]["Authorization"], "Bearer tok");
@@ -643,7 +643,7 @@ mod tests {
         let flag = plan.run.args.iter().position(|arg| arg == "-c").unwrap();
         assert_eq!(
             plan.run.args[flag + 1],
-            r#"mcp_servers.teams={url="http://127.0.0.1:9/mcp?x=\"quoted\"",bearer_token_env_var="RUSTY_TEAMS_MCP_TOKEN"}"#
+            r#"mcp_servers.teamrust={url="http://127.0.0.1:9/mcp?x=\"quoted\"",bearer_token_env_var="RUSTY_TEAMS_MCP_TOKEN"}"#
         );
         assert!(
             !plan
@@ -806,7 +806,7 @@ mod tests {
             [
                 "wsl.exe",
                 "--cd",
-                "~/.rusty-teams/build/sid-4",
+                "~/.teamrust/build/sid-4",
                 "-e",
                 "sh",
                 "-lc",
@@ -831,10 +831,10 @@ mod tests {
         let resumed = resume_invocation(&profile, &action, "", "first", None, None).unwrap();
         assert_ne!(first.run.cwd, second.run.cwd);
         assert_eq!(first.run.cwd, resumed.run.cwd);
-        assert!(first.run.cwd.unwrap().ends_with(".rusty-teams/build/first"));
+        assert!(first.run.cwd.unwrap().ends_with(".teamrust/build/first"));
         let legacy = AgentAction::build_this(&profile.id);
         let resumed = resume_invocation(&profile, &legacy, "", "old", None, None).unwrap();
-        assert!(resumed.run.cwd.unwrap().ends_with(".rusty-teams/build"));
+        assert!(resumed.run.cwd.unwrap().ends_with(".teamrust/build"));
     }
 
     #[cfg(unix)]
@@ -843,13 +843,13 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let result = std::process::Command::new("sh")
             .env("HOME", home.path())
-            .args(["-c", WSL_SCRIPT, "sh", "~/.rusty-teams/build/sid-1", "pwd"])
+            .args(["-c", WSL_SCRIPT, "sh", "~/.teamrust/build/sid-1", "pwd"])
             .output()
             .unwrap();
         assert!(result.status.success(), "{:?}", result.stderr);
         let expected = home
             .path()
-            .join(".rusty-teams/build/sid-1")
+            .join(".teamrust/build/sid-1")
             .canonicalize()
             .unwrap();
         assert_eq!(
@@ -920,7 +920,7 @@ mod tests {
             "-lc",
             WSL_SCRIPT,
             "sh",
-            "~/.rusty-teams/answer",
+            "~/.teamrust/answer",
             "claude",
             "-p",
             "--output-format",
@@ -929,7 +929,7 @@ mod tests {
             "--resume",
             "sid-9",
             "--allowedTools",
-            "mcp__teams",
+            "mcp__teamrust",
         ]
         .map(String::from)
         .to_vec();

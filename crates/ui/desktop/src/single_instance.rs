@@ -146,10 +146,6 @@ pub fn claim(name: &str, wait_for_previous: bool, command: &str) -> Claim {
     }
 }
 
-pub fn is_running(name: &str) -> bool {
-    platform::is_running(name)
-}
-
 fn user_name() -> String {
     std::env::var("USERNAME")
         .or_else(|_| std::env::var("USER"))
@@ -167,8 +163,7 @@ mod platform {
 
     use windows::Win32::Foundation::{
         CloseHandle, ERROR_ACCESS_DENIED, ERROR_FILE_NOT_FOUND, ERROR_NO_DATA, ERROR_PIPE_BUSY,
-        ERROR_PIPE_CONNECTED, ERROR_SEM_TIMEOUT, GENERIC_ALL, GetLastError, HANDLE,
-        INVALID_HANDLE_VALUE,
+        ERROR_PIPE_CONNECTED, GENERIC_ALL, GetLastError, HANDLE, INVALID_HANDLE_VALUE,
     };
     use windows::Win32::Security::{
         ACCESS_ALLOWED_ACE, ACL, ACL_REVISION, AddAccessAllowedAce, GetLengthSid,
@@ -182,7 +177,7 @@ mod platform {
     };
     use windows::Win32::System::Pipes::{
         ConnectNamedPipe, CreateNamedPipeW, DisconnectNamedPipe, GetNamedPipeServerProcessId,
-        PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT, WaitNamedPipeW,
+        PIPE_REJECT_REMOTE_CLIENTS, PIPE_TYPE_BYTE, PIPE_WAIT,
     };
     use windows::Win32::System::RemoteDesktop::ProcessIdToSessionId;
     use windows::Win32::System::Threading::{
@@ -201,16 +196,6 @@ mod platform {
     /// Windows user names cannot contain it, so no other account's normal pipe starts like this.
     const BESIDE: char = '+';
     const PIPE_FOLDER: &str = r"\\.\pipe\";
-
-    /// Waits for a free pipe instance without connecting, so the running instance is not activated.
-    pub fn is_running(name: &str) -> bool {
-        if !pipes_beside(name).is_empty() {
-            return true;
-        }
-        let wide_path = wide(&pipe_path(name));
-        unsafe { WaitNamedPipeW(PCWSTR(wide_path.as_ptr()), 1) }.as_bool()
-            || unsafe { GetLastError() } == ERROR_SEM_TIMEOUT
-    }
 
     fn pipe_path(name: &str) -> String {
         format!("{PIPE_FOLDER}{name}-{}", user_name())
@@ -479,7 +464,7 @@ mod platform {
     fn private_temp_directory() -> PathBuf {
         // SAFETY: getuid has no preconditions and cannot fail.
         let uid = unsafe { libc::getuid() };
-        let directory = std::env::temp_dir().join(format!("rusty-teams-{uid}"));
+        let directory = std::env::temp_dir().join(format!("teamrust-{uid}"));
         let _ = std::fs::DirBuilder::new().mode(0o700).create(&directory);
         directory
     }
@@ -542,11 +527,6 @@ mod platform {
             }
         });
         true
-    }
-
-    pub fn is_running(name: &str) -> bool {
-        let path = socket_path(name);
-        trusted_directory(&path) && UnixStream::connect(path).is_ok()
     }
 
     pub fn notify_primary(name: &str, command: &str) {
@@ -645,7 +625,7 @@ mod tests {
 
     #[test]
     fn second_claim_forwards_and_stale_socket_is_reclaimed() {
-        let name = format!("rusty-teams-test-{}", std::process::id());
+        let name = format!("teamrust-test-{}", std::process::id());
         assert_eq!(
             claim(&name, false, "join https://example/meet"),
             Claim::Primary
@@ -678,9 +658,11 @@ mod tests {
         assert_eq!(claim(&stale_name, false, ""), Claim::Primary);
         // An unavailable socket also returns Primary. Verify we rebound it.
         #[cfg(unix)]
-        assert!(is_running(&stale_name));
+        assert!(
+            std::os::unix::net::UnixStream::connect(platform::socket_path(&stale_name)).is_ok()
+        );
         assert_eq!(
-            claim("missing-directory/rusty-teams", false, ""),
+            claim("missing-directory/teamrust", false, ""),
             Claim::Primary
         );
         assert!(take_commands().is_empty());
@@ -704,7 +686,7 @@ mod tests {
         use windows::Win32::System::Pipes::{CreateNamedPipeW, PIPE_TYPE_BYTE};
         use windows::core::HSTRING;
 
-        let name = format!("rusty-teams-squat-{}", std::process::id());
+        let name = format!("teamrust-squat-{}", std::process::id());
         let squat = || -> HANDLE {
             let mut nobody = ACL::default();
             let mut descriptor = SECURITY_DESCRIPTOR::default();
@@ -738,7 +720,6 @@ mod tests {
 
         let squatter = squat();
         assert_eq!(claim(&name, false, ""), Claim::Primary);
-        assert!(is_running(&name));
         assert_eq!(claim(&name, false, ""), Claim::Forwarded);
         unsafe { CloseHandle(squatter) }.unwrap();
         assert_eq!(claim(&name, false, ""), Claim::Forwarded);

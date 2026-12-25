@@ -1087,8 +1087,12 @@ impl ConversationView {
                 }
             }
         }
-        assign_series(&mut rows);
         self.track_appearing(&rows, &appear_scope, appear_live, reset);
+        // A local row whose server copy is shown is the same message: draw it once.
+        rows.retain(|row| {
+            !matches!(row, Row::Message(message) if self.appear_tracker.is_replaced(&message.key))
+        });
+        assign_series(&mut rows);
         self.apply_rows(rows, reset, cx);
         if self.is_detached() {
             self.scroller
@@ -1584,6 +1588,7 @@ impl ConversationView {
                 Row::Message(message) => Some(appear_tracker::Candidate {
                     key: &message.key,
                     own: message.own,
+                    failed: matches!(message.delivery, Delivery::Failed(_)),
                     origin: if sending.contains(message.key.as_str()) {
                         appear_tracker::Origin::Sending
                     } else if message.key.starts_with(SCHEDULED_KEY_PREFIX) {

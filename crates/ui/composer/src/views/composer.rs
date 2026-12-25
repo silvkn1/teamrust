@@ -135,6 +135,19 @@ impl UploadHandle {
     }
 }
 
+/// The place and size of the typed text in the window.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct TypedText {
+    pub left: Pixels,
+    /// Middle of the first line and bottom of the last one.
+    pub middle: Pixels,
+    pub bottom: Pixels,
+    /// Right edge of the text input.
+    pub right: Pixels,
+    pub lines: usize,
+    pub font_size: Pixels,
+}
+
 pub enum ComposerEvent {
     Submit(Box<Outgoing>),
     Schedule {
@@ -271,6 +284,8 @@ pub struct Composer {
     mouse_selecting: bool,
     link_editor: Option<LinkEditor>,
     composer_bounds: Rc<Cell<Option<Bounds<Pixels>>>>,
+    /// Where the text of the last submit stood, until whoever sends it takes it.
+    submitted_from: Option<TypedText>,
     extra_input_width: Rc<Cell<Pixels>>,
     tray: AttachmentTray,
     uploads: HashMap<u64, UploadHandle>,
@@ -428,6 +443,7 @@ impl Composer {
             mouse_selecting: false,
             link_editor: None,
             composer_bounds: Rc::new(Cell::new(None)),
+            submitted_from: None,
             extra_input_width: Rc::new(Cell::new(px(0.))),
             tray: AttachmentTray::default(),
             uploads: HashMap::new(),
@@ -1485,6 +1501,39 @@ impl Composer {
                 .any(|span| image_id(span.token()).is_some_and(|id| self.tray.image(id).is_some()))
     }
 
+    /// Where the text of the submit that is being handled stood, for the sent message to take
+    /// off from. `None` when it had no text.
+    pub fn take_submitted_from(&mut self) -> Option<TypedText> {
+        self.submitted_from.take()
+    }
+
+    fn typed_text(&self, window: &Window, cx: &App) -> Option<TypedText> {
+        let state = self.input.read(cx);
+        let line_height = state.line_height()?;
+        let input = state.input_bounds();
+        let value = state.value();
+        // Pictures and tables stand in the text as one mark each.
+        let typed = |c: char| !c.is_whitespace() && c != OBJECT_MARK && c != TABLE_MARK;
+        let start = value.find(typed)?;
+        let end = value.trim_end_matches(|c: char| !typed(c)).len();
+        // A line scrolled out of the box has no place; the input's edge stands in for it.
+        let top = state
+            .range_to_bounds(&(start..start))
+            .map_or(input.top(), |line| line.top());
+        let bottom = state
+            .range_to_bounds(&(end..end))
+            .map_or(input.bottom(), |line| line.bottom());
+        Some(TypedText {
+            left: state.text_bounds()?.left(),
+            middle: top + line_height / 2.,
+            bottom,
+            right: input.right(),
+            lines: ((bottom - top) / line_height).round().max(1.) as usize,
+            // The input takes the small text size of its component.
+            font_size: window.rem_size() * 0.875,
+        })
+    }
+
     pub fn is_editing(&self) -> bool {
         self.editing.is_some()
     }
@@ -1570,6 +1619,10 @@ impl Composer {
             return;
         };
         self.typing.reset();
+        // Measured now: the box is empty after this.
+        self.submitted_from = (!was_editing)
+            .then(|| self.typed_text(window, cx))
+            .flatten();
         self.load_draft(Draft::default(), InputContent::new(""), window, cx);
         self.mention_inputs.clear();
         if self.editing.is_none() {

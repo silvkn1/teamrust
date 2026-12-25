@@ -59,6 +59,7 @@ mod render_env;
 mod scheduled;
 mod send;
 mod shared;
+mod typing_bubble;
 
 use super::add_people_dialog::open_add_people;
 use super::attachments::FileActions;
@@ -68,6 +69,7 @@ use super::composer::{Composer, ComposerEvent, Outgoing};
 use super::find_panel::{FIND_PANEL_WIDTH, FindPanel};
 use super::group_name::GroupNameSlot;
 use super::message_actions::{Action, DelegateEntry, MessageMenu};
+use super::message_appear::{AppearKind, scaled_bubble};
 use super::message_context_menu::OpenContextMenu;
 use super::message_row::{
     AVATAR_GAP, AVATAR_SIZE, RightPress, render_message_row, render_skeleton_row,
@@ -79,6 +81,7 @@ use super::profile_card::opens_profile_on_avatar;
 use super::proposal_card;
 use super::reaction_picker::{PickHandler, ReactionPicker};
 use super::scroll_edge::edge_divider;
+use super::send_flight::{room_frame, row_in_room};
 use super::shortcuts::{
     ScrollMessagesPageDown, ScrollMessagesPageUp, ScrollMessagesToBottom, ScrollMessagesToTop,
 };
@@ -168,9 +171,10 @@ const TYPING_DOT_SIZE: f32 = 5.;
 const TYPING_DOT_COUNT: usize = 3;
 const TYPING_DOT_GAP: f32 = 3.;
 const TYPING_PULSE_PERIOD: Duration = Duration::from_millis(1200);
-/// The pulse is a slow wave. 12 steps per second is enough to read it, and a
+/// The pulse is a slow wave. 24 steps per second keep its rise smooth, and a
 /// focused window would otherwise repaint the dots on every display refresh.
-const TYPING_DOT_FPS: f32 = 12.;
+const TYPING_DOT_FPS: f32 = 24.;
+const TYPING_DOT_RISE: f32 = 2.;
 
 #[derive(Clone, Copy)]
 enum HoverSlot {
@@ -367,6 +371,7 @@ pub struct ConversationView {
     typing_offset: Cell<f32>,
     typing_measure: Rc<TypingMeasure>,
     typing_pulse: Entity<TypingPulse>,
+    typing_bubble: Option<typing_bubble::TypingBubble>,
     header_width: Rc<Cell<f32>>,
     header_fit: header_fit::HeaderFit,
     /// The header offers "Back to meeting" instead of Join.
@@ -1074,6 +1079,7 @@ impl ConversationView {
             typing_offset: Cell::new(TYPING_BOTTOM_GAP),
             typing_measure,
             typing_pulse,
+            typing_bubble: None,
             header_width: Rc::default(),
             header_fit: header_fit::HeaderFit::default(),
             header_in_meeting: Cell::default(),
@@ -1364,7 +1370,12 @@ impl ConversationView {
     ) {
         self.report_composer_activity(event, cx);
         match event {
-            ComposerEvent::Submit(outgoing) => self.submit_main((**outgoing).clone(), window, cx),
+            ComposerEvent::Submit(outgoing) => {
+                self.submit_main((**outgoing).clone(), window, cx);
+                // Only the send of this submit may take off from its text.
+                self.composer
+                    .update(cx, |composer, _| composer.take_submitted_from());
+            }
             ComposerEvent::Schedule { outgoing, send_at } => {
                 self.schedule((**outgoing).clone(), *send_at, window, cx)
             }
@@ -1379,20 +1390,47 @@ impl ConversationView {
         }
     }
 
-    fn render_typing_line(&self, cx: &App) -> Option<AnyElement> {
-        if self.in_feed() {
-            return None;
-        }
-        let app = self.app.read(cx);
-        let faces = self
+    /// Moves the typing bubble on to this frame.
+    fn advance_typing_bubble(&mut self, cx: &App) {
+        let previous = self.typing_bubble.take();
+        let Some(current) = self
             .current
             .as_ref()
-            .filter(|_| !self.draft_active)
-            .map(|current| app.typing.faces(current.selection.conversation_id()))
-            .unwrap_or_default();
-        if faces.is_empty() {
-            return None;
+            .filter(|_| !self.draft_active && !self.in_feed())
+        else {
+            return;
+        };
+        let conversation_id = current.selection.conversation_id();
+        let now = Instant::now();
+        let replaced = self
+            .appear_tracker
+            .entering(now)
+            .values()
+            .any(|appearing| appearing.kind == AppearKind::Incoming);
+        self.typing_bubble = typing_bubble::advance(
+            previous,
+            conversation_id,
+            self.app.read(cx).typing.faces(conversation_id),
+            replaced,
+            !cx.reduce_motion(),
+            now,
+        );
+    }
+
+    fn render_typing_line(&self, window: &mut Window, cx: &App) -> Option<AnyElement> {
+        let bubble = self.typing_bubble.as_ref()?;
+        let app = self.app.read(cx);
+        let now = Instant::now();
+        let faces = bubble.faces.clone();
+        let resting = bubble.phase == typing_bubble::Phase::Resting;
+        if !resting {
+            window.request_animation_frame();
         }
+        self.typing_measure.dots.set(
+            bubble
+                .rests_from()
+                .map(|rests_from| (rests_from, bubble.wave_start)),
+        );
         let tooltip_text = typing_tooltip(
             &faces
                 .iter()
@@ -1411,9 +1449,21 @@ impl ConversationView {
             })
             .into_any_element(),
         };
+        let pill = h_flex()
+            .h_full()
+            .px(px(TYPING_BUBBLE_PADDING))
+            .items_center()
+            .rounded_full()
+            .bg(theme::surface_raised())
+            .child(typing_dot_slot(
+                &self.typing_measure,
+                self.typing_pulse.clone(),
+                (!resting).then(|| typing_dots(bubble.wave_start, cx.reduce_motion())),
+            ));
         Some(
             h_flex()
                 .debug_selector(|| TYPING_TAG.into())
+                .opacity(bubble.opacity(now))
                 .h(px(TYPING_BUBBLE_HEIGHT))
                 .px(px(TYPING_SIDE_INSET))
                 .gap(px(AVATAR_GAP))
@@ -1427,18 +1477,7 @@ impl ConversationView {
                         })
                         .child(faces_element),
                 )
-                .child(
-                    h_flex()
-                        .h_full()
-                        .px(px(TYPING_BUBBLE_PADDING))
-                        .items_center()
-                        .rounded_full()
-                        .bg(theme::surface_raised())
-                        .child(typing_dot_slot(
-                            &self.typing_measure,
-                            self.typing_pulse.clone(),
-                        )),
-                )
+                .child(scaled_bubble(pill, bubble.scale(now), false))
                 .into_any_element(),
         )
     }
@@ -2087,7 +2126,8 @@ impl Render for ConversationView {
         let timeline_top_inset = pin_banner_inset(pin_banner.is_some());
         let comfy = self.app.read(cx).account_chat_settings().message_density
             != teams_core::MessageDensity::Compact;
-        let typing_line = self.render_typing_line(cx);
+        self.advance_typing_bubble(cx);
+        let typing_line = self.render_typing_line(window, cx);
         if typing_line.is_none() {
             clear_typing_place(&self.typing_measure, &self.typing_pulse, window);
         }
@@ -2110,6 +2150,8 @@ impl Render for ConversationView {
                     .ok();
             }) as QuoteJump
         });
+        let room = self.appear_tracker.room().clone();
+        let room_of_rows = room.clone();
         let scroller = MessageScroller::new(
             "messages",
             self.scroller.clone(),
@@ -2126,11 +2168,13 @@ impl Render for ConversationView {
                             {
                                 env.request_author_presence(message, cx);
                             }
-                            render_message_row(message, index, actions, &env.app, cx)
+                            let row = render_message_row(message, index, actions, &env.app, cx);
+                            let step = rows.len().saturating_sub(index + 2);
+                            row_in_room(row, room_of_rows.clone(), message.key.clone(), step)
                         }
                         Some(Row::Post(post)) => {
                             let actions = env.post_actions(post, window, cx);
-                            match &post.summary {
+                            let row = match &post.summary {
                                 Some(summary) => {
                                     render_thread_post(post, summary, index, actions, &env.app, cx)
                                 }
@@ -2138,7 +2182,9 @@ impl Render for ConversationView {
                                     let state = env.app.read(cx);
                                     render_post(post, index, actions, &state.directory, cx)
                                 }
-                            }
+                            };
+                            let step = rows.len().saturating_sub(index + 2);
+                            row_in_room(row, room_of_rows.clone(), post.root.key.clone(), step)
                         }
                         Some(Row::Skeleton(skeleton)) => {
                             render_skeleton_row(skeleton, index, !comfy)
@@ -2360,9 +2406,13 @@ impl Render for ConversationView {
                     .flex_1()
                     .min_h_0()
                     .child(record_bounds(&self.timeline_bounds, timeline_top_inset))
+                    .child(room_frame(&room, self.scroller.clone()))
                     .on_scroll_wheel(cx.listener(|this, _, _, cx| {
                         this.close_reaction_details(cx);
                         this.resume_older(cx);
+                        if this.appear_tracker.room().borrow_mut().end() {
+                            cx.notify();
+                        }
                     }))
                     .child(body)
                     .children(floating_free_writing.map(|bar| {
@@ -2517,6 +2567,9 @@ struct TypingMeasure {
     origin: Cell<Option<Point<Pixels>>>,
     /// Dot-slot rectangle relative to that origin. `None` hides the pulse.
     place: Cell<Option<TypingSlot>>,
+    /// From when the pulse draws the dots, and where their wave counts from. While the bubble
+    /// grows or shrinks, they are drawn inside it instead.
+    dots: Cell<Option<(Instant, Instant)>>,
 }
 
 /// The three dots. Kept outside [`ConversationView`] so the repeating animation
@@ -2526,16 +2579,23 @@ struct TypingPulse {
 }
 
 impl Render for TypingPulse {
-    fn render(&mut self, _: &mut Window, _: &mut Context<Self>) -> impl IntoElement {
-        div()
-            .absolute()
-            .when_some(self.measure.place.get(), |dot, slot| {
+    fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let still = cx.reduce_motion();
+        let dots = self
+            .measure
+            .dots
+            .get()
+            .filter(|(rests_from, _)| *rests_from <= Instant::now());
+        div().absolute().when_some(
+            self.measure.place.get().zip(dots),
+            |dot, (slot, (_, wave_start))| {
                 dot.left(px(slot.x))
                     .top(px(slot.y))
                     .w(px(slot.w))
                     .h(px(slot.h))
-                    .child(typing_dots())
-            })
+                    .child(typing_dots(wave_start, still))
+            },
+        )
     }
 }
 
@@ -2582,9 +2642,14 @@ fn clear_typing_place(measure: &TypingMeasure, pulse: &Entity<TypingPulse>, wind
     });
 }
 
-/// Invisible stand-in for the dots. Records where they sit so [`TypingPulse`]
-/// can paint them without the conversation rendering again.
-fn typing_dot_slot(measure: &Rc<TypingMeasure>, pulse: Entity<TypingPulse>) -> impl IntoElement {
+/// Stand-in for the dots. Records where they sit so [`TypingPulse`]
+/// can paint them without the conversation rendering again. `moving` are the
+/// dots while the bubble around them scales.
+fn typing_dot_slot(
+    measure: &Rc<TypingMeasure>,
+    pulse: Entity<TypingPulse>,
+    moving: Option<Div>,
+) -> impl IntoElement {
     let (width, height) = typing_dot_span();
     let measure = measure.clone();
     div()
@@ -2619,15 +2684,17 @@ fn typing_dot_slot(measure: &Rc<TypingMeasure>, pulse: Entity<TypingPulse>) -> i
             .left_0()
             .size_full(),
         )
+        .children(moving)
 }
 
-fn typing_dots() -> impl IntoElement {
+fn typing_dots(wave_start: Instant, still: bool) -> Div {
     h_flex()
         .gap(px(TYPING_DOT_GAP))
         .flex_none()
         .children((0..TYPING_DOT_COUNT).map(|index| {
             let phase_offset = index as f32 / TYPING_DOT_COUNT as f32;
             div()
+                .relative()
                 .size(px(TYPING_DOT_SIZE))
                 .rounded_full()
                 .bg(theme::text_muted())
@@ -2636,9 +2703,16 @@ fn typing_dots() -> impl IntoElement {
                     Animation::new(TYPING_PULSE_PERIOD)
                         .repeat()
                         .with_max_fps(TYPING_DOT_FPS),
-                    move |dot, delta| {
+                    // The animation only asks for the frames; the wave counts from one start.
+                    move |dot, _| {
+                        let delta = if still {
+                            0.
+                        } else {
+                            wave_start.elapsed().as_secs_f32() / TYPING_PULSE_PERIOD.as_secs_f32()
+                        };
                         let wave = 1. - ((delta - phase_offset).rem_euclid(1.) * 2. - 1.).abs();
-                        dot.opacity(0.3 + 0.7 * wave)
+                        dot.top(px(-TYPING_DOT_RISE * wave))
+                            .opacity(0.3 + 0.7 * wave)
                     },
                 )
         }))

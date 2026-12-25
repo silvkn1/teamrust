@@ -12,7 +12,67 @@ use crate::rows::{Delivery, Row, message_draft_with_mentions, reply_excerpt};
 use crate::runtime;
 use crate::sidebar_model::ChannelKind;
 use chrono::{DateTime, Utc};
-use store::{MessageRecord, OutboxState, OutboxTarget};
+use store::{ChatRecord, MessageRecord, OutboxState, OutboxTarget};
+
+const DEMO_SENT_AFTER: Duration = Duration::from_millis(600);
+const DEMO_TYPING_AFTER: Duration = Duration::from_millis(1200);
+const DEMO_ANSWER_AFTER: Duration = Duration::from_millis(3200);
+
+/// Now, or right after the newest message: the demo dates its messages by the hour of the day,
+/// which can still be ahead.
+fn after_latest(store: &store::Store, chat_id: &str) -> DateTime<Utc> {
+    let latest = store
+        .messages(chat_id, None, 1)
+        .ok()
+        .and_then(|messages| messages.last().map(|message| message.created_at));
+    latest.map_or_else(Utc::now, |latest| {
+        Utc::now().max(latest + chrono::Duration::milliseconds(1))
+    })
+}
+
+/// Stores a message of the demo echo and lets it take the place of the pending row `replaces`.
+fn store_demo_message(
+    view: &WeakEntity<ConversationView>,
+    app: &Entity<AppState>,
+    chat_id: &str,
+    replaces: Option<&str>,
+    cx: &mut AsyncApp,
+    make: impl FnOnce(&ChatRecord, DateTime<Utc>) -> (ChatRecord, MessageRecord),
+) {
+    let stored = app.update(cx, |state, _| {
+        let chat = state.sidebar.chats.iter().find(|chat| chat.id == chat_id)?;
+        let (chat, message) = make(chat, after_latest(&state.store, chat_id));
+        state.store.upsert_chats(std::slice::from_ref(&chat)).ok()?;
+        state
+            .store
+            .upsert_messages(std::slice::from_ref(&message))
+            .ok()?;
+        Some(message.message_id)
+    });
+    let Some(message_id) = stored else {
+        return;
+    };
+    // Rows first, so that the typing bubble sees the message that takes its place.
+    view.update(cx, |this, cx| {
+        if let Some(id) = replaces {
+            this.appear_tracker.confirm(id, &message_id);
+            this.pending.retain(|row| row.key != id);
+            this.pending_outgoing.remove(id);
+        }
+        this.rebuild_unless_opening(cx);
+    })
+    .ok();
+    app.update(cx, |state, cx| {
+        state.reload_sidebar(cx);
+        let conversation_id = chat_id.to_owned();
+        state.apply(
+            crate::backend::BackendEvent::Core(teams_core::CoreEvent::MessagesChanged {
+                conversation_id,
+            }),
+            cx,
+        );
+    });
+}
 
 enum NewChatResult {
     Sent {
@@ -269,10 +329,17 @@ impl ConversationView {
     pub(super) fn delete_pending(&mut self, key: &str, cx: &mut Context<Self>) {
         self.pending.retain(|row| row.key != key);
         self.pending_outgoing.remove(key);
+        self.appear_tracker.discard(key);
         self.discard_outbox_row(key, cx);
         self.rebuild(false, cx);
     }
     pub(super) fn send(&mut self, outgoing: Outgoing, window: &mut Window, cx: &mut Context<Self>) {
+        let typed = self
+            .composer
+            .update(cx, |composer, _| composer.take_submitted_from());
+        if let Some(typed) = typed.filter(|_| !cx.reduce_motion()) {
+            self.appear_tracker.launch_from(typed);
+        }
         self.leave_detached(cx);
         self.send_as(new_outbox_id(), outgoing, None, window, cx);
     }
@@ -303,6 +370,15 @@ impl ConversationView {
         let Some(current) = self.current.as_ref() else {
             return;
         };
+        if mode.demo
+            && !mode.read_only
+            && matches!(current.selection, Selection::Chat(_))
+            && self.outbox_route(reply_root.clone()) == (OutboxTarget::Flat, None)
+        {
+            let chat_id = current.selection.conversation_id().to_owned();
+            self.send_demo_echo(id, chat_id, outgoing, cx);
+            return;
+        }
         if mode.read_only || mode.demo {
             self.restore_unsent(
                 &crate::i18n::tr("conversation.notice.read_only_nothing_sent"),
@@ -431,6 +507,54 @@ impl ConversationView {
         cx.spawn_in(window, async move |this, cx| {
             let result = receiver.await;
             settle_send(&this, &app, &id, conversation, result, cx);
+        })
+        .detach();
+    }
+    /// `--demo` plays the other side, so that sending can be seen: the pending row becomes a
+    /// stored copy, then somebody else types and answers. Nothing leaves the demo store.
+    fn send_demo_echo(
+        &mut self,
+        id: String,
+        chat_id: String,
+        outgoing: Outgoing,
+        cx: &mut Context<Self>,
+    ) {
+        let created_at = after_latest(&self.app.read(cx).store, &chat_id);
+        self.push_pending(id.clone(), created_at, &outgoing, None, cx);
+        self.notice = None;
+        self.rebuild(false, cx);
+        self.scroller
+            .update(cx, |scroller, cx| scroller.scroll_to_end(cx));
+        let app = self.app.clone();
+        cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(DEMO_SENT_AFTER).await;
+            let (preview, html) = (outgoing.text(), outgoing.html());
+            store_demo_message(&this, &app, &chat_id, Some(&id), cx, |chat, now| {
+                crate::demo::send_in_chat(chat, &preview, &html, now)
+            });
+            cx.background_executor()
+                .timer(DEMO_TYPING_AFTER - DEMO_SENT_AFTER)
+                .await;
+            let partner = app.update(cx, |state, cx| {
+                let chat = state.sidebar.chats.iter().find(|chat| chat.id == chat_id)?;
+                let partner = crate::demo::echo_partner(chat)?;
+                let now = std::time::Instant::now();
+                state
+                    .typing
+                    .start(&chat_id, &partner.0, &partner.1, now, Utc::now());
+                cx.emit(AppEvent::Typing);
+                cx.notify();
+                Some(partner)
+            });
+            let Some(partner) = partner else {
+                return;
+            };
+            cx.background_executor()
+                .timer(DEMO_ANSWER_AFTER - DEMO_TYPING_AFTER)
+                .await;
+            store_demo_message(&this, &app, &chat_id, None, cx, |chat, now| {
+                crate::demo::echo_reply(chat, &partner, now)
+            });
         })
         .detach();
     }
@@ -1065,6 +1189,7 @@ impl ConversationView {
         })) = &result
         {
             self.keep_sent_previews(key, message_id);
+            self.appear_tracker.confirm(key, message_id);
             crate::views::jumbo_emoji::hand_over_sent(key, message_id, cx);
         }
         let failure = match &result {

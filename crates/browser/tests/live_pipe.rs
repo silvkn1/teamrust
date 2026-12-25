@@ -66,7 +66,7 @@ async fn until(what: &str, deadline: Duration, mut check: impl FnMut() -> bool) 
 #[tokio::test(flavor = "multi_thread")]
 #[ignore = "starts a real Chromium with a throwaway profile and loads the Teams start page"]
 async fn the_sign_in_browser_runs_on_its_pipe_with_no_port() {
-    let profile_name = format!("rusty-teams-chrome-pipe-test-{}", std::process::id());
+    let profile_name = format!("teamrust-chrome-pipe-test-{}", std::process::id());
     let config = Config::detect().unwrap().with_profile_name(&profile_name);
     assert!(
         config.uses_pipe(),

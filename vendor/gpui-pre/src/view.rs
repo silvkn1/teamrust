@@ -4,6 +4,7 @@ use crate::{
     LayoutId, PaintIndex, Pixels, PrepaintStateIndex, Render, RenderOnce, Size, Style,
     StyleRefinement, TextStyle, WeakEntity,
 };
+use crate::window::ElementScale;
 use crate::{Empty, Window};
 use anyhow::Result;
 use collections::FxHashSet;
@@ -303,6 +304,7 @@ struct ViewElementCacheKey {
     bounds: Bounds<Pixels>,
     content_mask: ContentMask<Pixels>,
     text_style: TextStyle,
+    element_scale: ElementScale,
 }
 
 impl<V: View> Element for ViewElement<V> {
@@ -480,11 +482,13 @@ fn prepaint_view(
             |element_state, window| {
                 let content_mask = window.content_mask();
                 let text_style = window.text_style();
+                let element_scale = window.element_scale;
 
                 if let Some(mut element_state) = element_state
                     && element_state.cache_key.bounds == bounds
                     && element_state.cache_key.content_mask == content_mask
                     && element_state.cache_key.text_style == text_style
+                    && element_state.cache_key.element_scale == element_scale
                     && !window.dirty_views.contains(&entity_id)
                     && !window.refreshing
                 {
@@ -520,6 +524,7 @@ fn prepaint_view(
                             bounds,
                             content_mask,
                             text_style,
+                            element_scale,
                         },
                     },
                 )

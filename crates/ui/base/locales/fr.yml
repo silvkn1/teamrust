@@ -41,7 +41,7 @@ common:
   unknown: "Inconnu"
 notice:
   generic_detail: "Un problème est survenu : %{detail}"
-  refused_org_no_sign_in: "%{name} demande une connexion que Rusty Teams ne peut pas encore afficher ici, votre organisation d'accueil est donc ouverte"
+  refused_org_no_sign_in: "%{name} demande une connexion que teamrust ne peut pas encore afficher ici, votre organisation d'accueil est donc ouverte"
   refused_org: "La connexion à %{name} ne s'est pas terminée, votre organisation d'accueil est donc ouverte. Repassez sur %{name} pour réessayer."
   personal_reaction_unavailable: "Pas encore disponible sur Teams Free personnel : réaction non envoyée"
   personal_delete_unavailable: "Pas encore disponible sur Teams Free personnel : message non supprimé"
@@ -129,7 +129,7 @@ settings:
     create_bundle_detail: "Diagnostics anonymisés et rapports d'appels récents sur cet ordinateur"
     create_bundle_button: Créer
     open_issue: Ticket GitHub
-    open_issue_detail: Ouvre danieldaeschle/rusty-teams avec un brouillon prérempli
+    open_issue_detail: Ouvre silvkn1/teamrust avec un brouillon prérempli
     open_issue_button: Ouvrir
     copy_summary: Résumé du client
     copy_summary_detail: Copie le même bloc anglais utilisé dans le ticket
@@ -320,7 +320,7 @@ settings:
     schedule_error: "Impossible d’enregistrer la pause hebdomadaire."
     turn_off_all: Désactiver toutes les notifications
     turn_off_all_detail: "Aucune bannière, notification du bureau, son, sonnerie, rappel de réunion ni clignotement de la barre des tâches. Les pastilles de messages non lus restent"
-    in_app_only: Afficher les notifications uniquement dans Rusty Teams
+    in_app_only: Afficher les notifications uniquement dans teamrust
     in_app_only_detail: "Les cartes apparaissent dans le coin de la fenêtre principale, sans fenêtre propre ni notification du bureau. Visibles seulement tant que la fenêtre est à l’écran"
     flash_taskbar: Faire clignoter la barre des tâches à la réception de notifications
     flash_taskbar_detail: "Pour les nouveaux messages, jusqu'à ce que vous ouvriez la fenêtre"
@@ -349,8 +349,8 @@ settings:
     team_mentions: "@mentions d'équipe"
   appearance:
     color_scheme: Jeu de couleurs
-    color_scheme_detail: Les couleurs de Rusty Teams
-    color_scheme_detail_custom: "Les couleurs de Rusty Teams. Ajoutez vos propres schémas sous forme de fichiers .toml dans %{path}"
+    color_scheme_detail: Les couleurs de teamrust
+    color_scheme_detail_custom: "Les couleurs de teamrust. Ajoutez vos propres schémas sous forme de fichiers .toml dans %{path}"
     theme: Thème
     theme_detail: Le thème de Teams
     theme_detail_locked_light: Ce jeu de couleurs est toujours clair. Le contraste élevé s’applique toujours
@@ -360,12 +360,12 @@ settings:
     theme_dark: Sombre
     theme_high_contrast: Contraste élevé
     font: Police
-    font_detail: Police de Rusty Teams
+    font_detail: Police de teamrust
     font_teams: Police Teams
     font_system: Police système
     language:
       title: Langue
-      detail: Langue de Rusty Teams et de l'interface
+      detail: Langue de teamrust et de l'interface
       follow_system: Suivre le système
     region:
       title: Région
@@ -467,7 +467,7 @@ settings:
     not_installed: "Non installé"
     note_direct: "Les agents ne voient que ce qui est autorisé ici. Sans vérification, ils envoient en votre nom."
     note_review: "Les agents ne voient que ce qui est autorisé ici. Ils n'envoient jamais : c'est vous qui envoyez."
-    off: "Désactivé : les agents ne peuvent pas joindre Rusty Teams"
+    off: "Désactivé : les agents ne peuvent pas joindre teamrust"
     out_of_date: "Obsolète - Mettre à jour"
     port: "Port"
     port_detail: "Seul cet ordinateur peut se connecter"
@@ -591,8 +591,8 @@ notify:
   sent_picture: "A envoyé une image"
   ends_current_call: "Accepter met fin à l'appel en cours"
 install:
-  title: Installer Rusty Teams ?
-  body: "Placer Rusty Teams dans %{folder} et l'ajouter au menu des applications ?"
+  title: Installer teamrust ?
+  body: "Placer teamrust dans %{folder} et l'ajouter au menu des applications ?"
   move: Installer
   not_now: Pas maintenant
   dont_ask: Ne plus demander
@@ -602,7 +602,7 @@ install:
   menu_title: Menu des applications
   installed_detail: "Installé dans %{folder}"
   other_copy_detail: "Une autre version est installée dans %{folder}"
-  not_installed_detail: Non installé. Installer place Rusty Teams dans le menu des applications
+  not_installed_detail: Non installé. Installer place teamrust dans le menu des applications
   replace: Remplacer par cette version
   remove: Retirer
   ask_on_start: "Demander d'installer au démarrage"
@@ -618,16 +618,16 @@ install:
   nightly_updates_detail: "Proposer aussi les versions nightly et préversions"
   nightly_updates_stay_detail: "Reste sur cette version jusqu'à la sortie d'une version stable plus récente"
   update_available_title: Mise à jour disponible
-  update_available_body: "Rusty Teams %{version} est disponible. Votre version : %{current}."
+  update_available_body: "teamrust %{version} est disponible. Votre version : %{current}."
   update_now: Mettre à jour
   update_downloading: "Téléchargement de %{version}… %{percent} %"
   hide: Masquer
   update_ready_title: Mise à jour prête
-  update_ready_body: "%{version} est téléchargé. Redémarrez Rusty Teams pour terminer la mise à jour."
+  update_ready_body: "%{version} est téléchargé. Redémarrez teamrust pour terminer la mise à jour."
   later: Plus tard
   restart_now: Redémarrer maintenant
   open_release: Ouvrir la version
-  up_to_date: Rusty Teams est à jour
+  up_to_date: teamrust est à jour
   update_failed: "La recherche de mises à jour a échoué : %{detail}"
   download_failed: "Le téléchargement de la mise à jour a échoué : %{detail}"
 calls:
@@ -1391,7 +1391,7 @@ agents:
 auth:
   sign_in: Se connecter
   splash:
-    starting: Démarrage de Rusty Teams
+    starting: Démarrage de teamrust
     signing_in: Connexion
     opening_browser: Ouverture du navigateur pour la connexion…
     awaiting_browser: "Connectez-vous à Teams dans la fenêtre de navigateur qui s'est ouverte"

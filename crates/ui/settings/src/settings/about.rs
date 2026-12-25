@@ -10,7 +10,7 @@ pub fn render() -> Div {
     let copied = build_id.to_owned();
     v_flex()
         .w_full()
-        .child(caption("RUSTY TEAMS"))
+        .child(caption("TEAMRUST"))
         .child(control_row(
             tr("settings.help.version"),
             format::short_version(build_id, app_base::version::running_release()),

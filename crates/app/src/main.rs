@@ -76,7 +76,7 @@ const WINDOW_HEIGHT: f32 = 820.;
 const WINDOW_MIN_WIDTH: f32 = 640.;
 const WINDOW_MIN_HEIGHT: f32 = 480.;
 const ENDPOINT_UNREGISTER_TIMEOUT: Duration = Duration::from_millis(800);
-const SINGLE_INSTANCE_NAME: &str = "rusty-teams";
+const SINGLE_INSTANCE_NAME: &str = "teamrust";
 
 #[derive(Default)]
 struct Arguments {
@@ -236,11 +236,6 @@ fn main() {
         eprintln!("{error}");
         std::process::exit(2);
     }
-    let folder_move = (!arguments.demo
-        && arguments.database.is_none()
-        && std::env::var_os(updater::RELAUNCH_ENV).is_none()
-        && !single_instance::is_running(&store::account::process().scoped(SINGLE_INSTANCE_NAME)))
-    .then(|| store::account::process().move_legacy_folders());
     session::ensure_crypto_provider();
     #[cfg(target_os = "linux")]
     calling::vaapi_probe::install_subprocess_probe();
@@ -267,9 +262,6 @@ fn main() {
             .unwrap_or_else(|| data_path(diagnostics::DIAGNOSTICS_FILE)),
     );
     let _ = diagnostics::enable_from_override();
-    if let Some(Err(error)) = folder_move {
-        diagnostics::record(format!("data folder: {error}"));
-    }
     store::report_slow_locks_to(|message| diagnostics::record(message));
     #[cfg(target_os = "linux")]
     app_base::linux_fonts::hide_system_color_emoji();

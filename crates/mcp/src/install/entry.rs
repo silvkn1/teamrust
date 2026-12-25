@@ -2,7 +2,7 @@ use serde_json::{Value, json};
 
 use crate::McpEndpoint;
 
-pub(super) const SERVER_NAME: &str = "teams";
+pub(super) const SERVER_NAME: &str = "teamrust";
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct ServerEntry {
