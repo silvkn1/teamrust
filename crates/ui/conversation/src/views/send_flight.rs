@@ -42,6 +42,8 @@ struct FlightState {
     run: Option<Run>,
     done: bool,
     room: Weak<RefCell<Room>>,
+    /// The animation speed factor: the motion runs on a clock slowed by it, so it keeps its shape.
+    pace: f32,
 }
 
 /// Shared by the tracker and the row that draws it, so a server copy goes on with the same flight.
@@ -70,12 +72,14 @@ struct Moment {
 
 impl Flight {
     pub fn new(typed: TypedText, room: &Rc<RefCell<Room>>, now: Instant) -> Self {
+        let pace = room.borrow().pace;
         let flight = Self(Rc::new(RefCell::new(FlightState {
             typed,
             created: now,
             run: None,
             done: false,
             room: Rc::downgrade(room),
+            pace,
         })));
         let mut room = room.borrow_mut();
         // An earlier message that is still in the air lands at once; rows go on as they were.
@@ -112,7 +116,7 @@ impl Flight {
             return 1.;
         }
         state.run.as_ref().map_or(0., |run| {
-            let age = now.saturating_duration_since(run.started).as_secs_f32();
+            let age = now.saturating_duration_since(run.started).as_secs_f32() / state.pace;
             ((age - run.path.travel * META_AFTER) / META_IN).clamp(0., 1.)
         })
     }
@@ -130,6 +134,8 @@ impl Flight {
             return None;
         }
         let typed = state.typed;
+        let pace = state.pace;
+        let seconds_since = |since| now.saturating_duration_since(since).as_secs_f32() / pace;
         let room = state.room.clone();
         let run = state.run.get_or_insert_with(|| {
             let path = SendPath::new(takeoff(typed), to, type_set, text);
@@ -145,12 +151,11 @@ impl Flight {
         });
         run.drawn = now;
         if !run.path.aims_at(to) {
-            let time = now.saturating_duration_since(run.aimed).as_secs_f32();
-            run.path.aim(to, time);
+            run.path.aim(to, seconds_since(run.aimed));
             run.aimed = now;
         }
-        let time = now.saturating_duration_since(run.aimed).as_secs_f32();
-        let age = now.saturating_duration_since(run.started).as_secs_f32();
+        let time = seconds_since(run.aimed);
+        let age = seconds_since(run.started);
         let moment = Moment {
             frame: run.path.frame(time, age),
             age,
@@ -191,6 +196,7 @@ pub struct Room {
     frame: u64,
     omega: f32,
     flights: Vec<Flight>,
+    pace: f32,
 }
 
 impl Default for Room {
@@ -200,11 +206,20 @@ impl Default for Room {
             frame: 0,
             omega: ROOM_OMEGA,
             flights: Vec::new(),
+            pace: 1.,
         }
     }
 }
 
 impl Room {
+    pub fn pace(&self) -> f32 {
+        self.pace
+    }
+
+    pub fn set_pace(&mut self, pace: f32) {
+        self.pace = pace;
+    }
+
     pub fn clear(&mut self) {
         self.end();
         self.rows.clear();
@@ -257,6 +272,8 @@ impl Room {
         now: Instant,
     ) -> Option<f32> {
         let frame = self.frame;
+        let pace = self.pace;
+        let seconds_since = |since| now.saturating_duration_since(since).as_secs_f32() / pace;
         let flying = self.flights.iter().any(|flight| flight.airborne(now));
         let Some(row) = self.rows.get_mut(key) else {
             self.rows.insert(
@@ -282,15 +299,11 @@ impl Room {
                 let wait = row_delay(step);
                 (Spring::new(0., 0., self.omega, ROOM_DAMPING, wait), now)
             });
-            spring.aim(
-                0.,
-                now.saturating_duration_since(since).as_secs_f32(),
-                -moved,
-            );
+            spring.aim(0., seconds_since(since), -moved);
             row.spring = Some((spring, now));
         }
         let (spring, since) = row.spring?;
-        let time = now.saturating_duration_since(since).as_secs_f32();
+        let time = seconds_since(since);
         let offset = spring.at(time).0;
         if time >= spring.rest() || offset.abs() > viewport * CHASED_SHARE {
             row.spring = None;
@@ -924,6 +937,31 @@ mod tests {
         visual.update(|window, cx| window.render_frame(cx));
         let drawn = visual.debug_bounds("row").expect("row");
         assert_eq!((drawn.top(), drawn.bottom()), (px(264.), px(300.)));
+    }
+
+    #[test]
+    fn a_slow_flight_and_its_rows_take_the_same_way_in_more_time() {
+        let now = Instant::now();
+        let place_after = |pace: f32, later: Duration| {
+            let room = Rc::new(RefCell::new(Room::default()));
+            room.borrow_mut().set_pace(pace);
+            room.borrow_mut().begin_frame(now);
+            room.borrow_mut().offset("a", 600., 0, 800., now);
+            let flight = Flight::new(typed(), &room, now);
+            flight.advance(landing(), type_set(), text_box(), now);
+            room.borrow_mut().begin_frame(now);
+            room.borrow_mut().offset("a", 564., 0, 800., now);
+            let moment = flight
+                .advance(landing(), type_set(), text_box(), now + later)
+                .expect("flying");
+            room.borrow_mut().begin_frame(now + later);
+            let row = room.borrow_mut().offset("a", 564., 0, 800., now + later);
+            (moment.frame.bottom, row.expect("moving"))
+        };
+        let normal = place_after(1., Duration::from_millis(100));
+        let slow = place_after(1.5, Duration::from_millis(150));
+        assert!((normal.0 - slow.0).abs() < 0.01, "{normal:?} {slow:?}");
+        assert!((normal.1 - slow.1).abs() < 0.01, "{normal:?} {slow:?}");
     }
 
     #[test]

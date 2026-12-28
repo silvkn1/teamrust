@@ -414,7 +414,8 @@ impl ConversationView {
     ) -> AnyElement {
         let (channel_id, message_id) = (channel_id.to_owned(), item.message_id.clone());
         let author_name = item.byline.split(',').next().unwrap_or_default().to_owned();
-        h_flex()
+        let zone = SharedString::from(format!("privacy-pinned-{}", item.message_id));
+        let element = h_flex()
             .id(SharedString::from(format!(
                 "pinned-post-{}",
                 item.message_id
@@ -442,7 +443,7 @@ impl ConversationView {
                             .truncate()
                             .text_size(theme::text_label())
                             .text_color(theme::text())
-                            .child(emoji_text(item.title.clone())),
+                            .child(app_ui_kit::privacy::cover(emoji_text(item.title.clone()))),
                     )
                     .when(!item.byline.is_empty(), |column| {
                         column.child(
@@ -456,8 +457,8 @@ impl ConversationView {
             )
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.jump_to_message(&channel_id, &message_id, cx);
-            }))
-            .into_any_element()
+            }));
+        app_ui_kit::privacy::zone(zone, element).into_any_element()
     }
 }
 
@@ -544,7 +545,8 @@ impl ConversationView {
         cx: &Context<Self>,
     ) -> AnyElement {
         let (channel_id, message_id) = (channel_id.to_owned(), row.message_id.clone());
-        h_flex()
+        let zone = SharedString::from(format!("privacy-file-{}-{}", row.message_id, row.name));
+        let element = h_flex()
             .id(SharedString::from(format!(
                 "shared-file-{}-{}",
                 row.message_id, row.name
@@ -567,7 +569,7 @@ impl ConversationView {
                             .truncate()
                             .text_size(theme::text_label())
                             .text_color(theme::text())
-                            .child(row.name.clone()),
+                            .child(app_ui_kit::privacy::cover(row.name.clone())),
                     )
                     .when(!row.byline.is_empty(), |column| {
                         column.child(
@@ -581,8 +583,8 @@ impl ConversationView {
             )
             .on_click(cx.listener(move |this, _, _, cx| {
                 this.jump_to_message(&channel_id, &message_id, cx);
-            }))
-            .into_any_element()
+            }));
+        app_ui_kit::privacy::zone(zone, element).into_any_element()
     }
 }
 

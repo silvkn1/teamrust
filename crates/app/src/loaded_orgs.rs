@@ -118,6 +118,7 @@ pub fn install(home: Entity<AppState>, setup: GuestSetup, cx: &mut App) -> Entit
     // The mailbox settings it reads also set the date format, so it does not wait for its tab.
     app_calendar_state::calendar(&home, cx);
     crate::agent_api::watch(&home, cx);
+    app_widgets::privacy::watch(&home, cx);
     let start = setup.start_org.clone();
     let orgs = cx.new(|cx| LoadedOrgs {
         setup,
@@ -259,6 +260,7 @@ impl LoadedOrgs {
         let state = self.setup.open_state(org, &self.home, cx);
         app_calendar_state::calendar(&state, cx);
         crate::agent_api::watch(&state, cx);
+        app_widgets::privacy::watch(&state, cx);
         if self.setup.mode.demo {
             crate::demo::start_guest_session(&state, cx);
         }

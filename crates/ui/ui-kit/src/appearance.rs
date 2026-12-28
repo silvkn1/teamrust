@@ -265,9 +265,9 @@ mod tests {
     use super::*;
 
     #[test]
-    fn defaults_are_the_rusty_teams_look() {
+    fn defaults_are_the_teamrust_look() {
         let settings = AppearanceSettings::default();
-        assert_eq!(settings.color_scheme.id, "rusty-teams");
+        assert_eq!(settings.color_scheme.id, "purple");
         assert_eq!(settings.app_icon, AppIcon::RustyTeams);
         assert_eq!(settings.theme, ThemeChoice::Dark);
         assert_eq!(settings.zoom, 1.);
@@ -289,7 +289,7 @@ mod tests {
     #[test]
     fn a_saved_theme_file_scheme_that_is_not_there_is_kept_for_later() {
         let settings = parse("color_scheme=custom-not-there-yet");
-        assert_eq!(settings.color_scheme.id, "rusty-teams");
+        assert_eq!(settings.color_scheme.id, "purple");
         assert_eq!(settings.pending_scheme, Some("custom-not-there-yet"));
         assert!(serialize(&settings).starts_with("color_scheme=custom-not-there-yet\n"));
     }

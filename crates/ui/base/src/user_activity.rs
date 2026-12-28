@@ -192,8 +192,46 @@ fn parse_away_after(value: Option<&str>) -> Option<Duration> {
     }
 }
 
+/// True while the Windows session is locked. Other systems do not tell: never.
+pub fn session_locked() -> bool {
+    #[cfg(windows)]
+    {
+        use windows::Win32::System::RemoteDesktop::{
+            WTS_CURRENT_SESSION, WTS_SESSIONSTATE_LOCK, WTSFreeMemory, WTSINFOEXW,
+            WTSQuerySessionInformationW, WTSSessionInfoEx,
+        };
+        let mut buffer = windows::core::PWSTR::null();
+        let mut bytes = 0;
+        // SAFETY: the buffer is read only after the call succeeded and is large enough,
+        // and freed exactly once.
+        unsafe {
+            if WTSQuerySessionInformationW(
+                None,
+                WTS_CURRENT_SESSION,
+                WTSSessionInfoEx,
+                &mut buffer,
+                &mut bytes,
+            )
+            .is_err()
+            {
+                return false;
+            }
+            let info = buffer.0 as *const WTSINFOEXW;
+            let locked = bytes as usize >= std::mem::size_of::<WTSINFOEXW>()
+                && (*info).Level == 1
+                && (*info).Data.WTSInfoExLevel1.SessionFlags as u32 == WTS_SESSIONSTATE_LOCK;
+            WTSFreeMemory(buffer.0.cast());
+            locked
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
 #[cfg(windows)]
-fn system_idle() -> Option<Duration> {
+pub fn system_idle() -> Option<Duration> {
     use windows::Win32::System::SystemInformation::GetTickCount;
     use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
 
@@ -208,12 +246,12 @@ fn system_idle() -> Option<Duration> {
 }
 
 #[cfg(target_os = "linux")]
-fn system_idle() -> Option<Duration> {
+pub fn system_idle() -> Option<Duration> {
     crate::linux_idle::system_idle()
 }
 
 #[cfg(target_os = "macos")]
-fn system_idle() -> Option<Duration> {
+pub fn system_idle() -> Option<Duration> {
     idle_from_seconds(macos_idle::seconds_since_last_input())
 }
 
@@ -241,7 +279,7 @@ fn idle_from_seconds(seconds: f64) -> Option<Duration> {
 }
 
 #[cfg(not(any(windows, target_os = "linux", target_os = "macos")))]
-fn system_idle() -> Option<Duration> {
+pub fn system_idle() -> Option<Duration> {
     None
 }
 

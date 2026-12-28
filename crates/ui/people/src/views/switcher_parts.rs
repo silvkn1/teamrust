@@ -1,5 +1,6 @@
 //! Rows that the search dropdown and the results page share.
 
+use app_ui_kit::privacy;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -162,7 +163,8 @@ pub fn message_row(
             &message.author,
             AVATAR_SIZE,
         )))
-        .child(
+        .child(privacy::zone(
+            SharedString::from(format!("privacy-result-{}", message.jump.message_id)),
             v_flex()
                 .flex_1()
                 .min_w_0()
@@ -173,7 +175,7 @@ pub fn message_row(
                         .text_ellipsis()
                         .text_size(theme::text_label())
                         .text_color(theme::text_soft())
-                        .child(message_text(message)),
+                        .child(privacy::cover(message_text(message))),
                 )
                 .child(
                     h_flex()
@@ -191,7 +193,7 @@ pub fn message_row(
                                 .child(message.conversation.clone()),
                         ),
                 ),
-        )
+        ))
         .child(
             div()
                 .flex_none()

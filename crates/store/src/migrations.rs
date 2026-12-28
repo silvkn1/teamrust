@@ -193,6 +193,10 @@ const MIGRATIONS: &[Migration] = &[
         script: include_str!("migrations/0046_draft_sync.sql"),
         after: None,
     },
+    Migration {
+        script: include_str!("migrations/0047_reminders.sql"),
+        after: None,
+    },
 ];
 
 pub fn latest_version() -> i64 {
@@ -222,4 +226,31 @@ pub fn migrate(connection: &mut Connection) -> Result<()> {
         log::warn!("query indexes not created: {error}");
     }
     Ok(())
+}
+
+#[cfg(test)]
+mod reminder_migration_tests {
+    use rusqlite::Connection;
+
+    use super::{latest_version, migrate};
+
+    #[test]
+    fn an_existing_database_gets_the_reminders_table_and_keeps_its_rows() {
+        let mut connection = Connection::open_in_memory().unwrap();
+        migrate(&mut connection).unwrap();
+        // As the previous version left it.
+        connection
+            .execute_batch(
+                "DROP TABLE reminders;
+                 PRAGMA user_version = 46;
+                 INSERT INTO drafts (conversation_id, payload, preview, updated_at)
+                 VALUES ('19:chat', '{}', 'draft', 0);",
+            )
+            .unwrap();
+        migrate(&mut connection).unwrap();
+        let count = |sql: &str| -> i64 { connection.query_row(sql, [], |row| row.get(0)).unwrap() };
+        assert_eq!(count("SELECT COUNT(*) FROM drafts"), 1);
+        assert_eq!(count("SELECT COUNT(*) FROM reminders"), 0);
+        assert_eq!(count("PRAGMA user_version"), latest_version());
+    }
 }

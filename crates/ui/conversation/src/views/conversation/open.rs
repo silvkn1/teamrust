@@ -1087,12 +1087,14 @@ impl ConversationView {
                 }
             }
         }
+        self.appear_tracker.set_pace(effects::pace(cx));
         self.track_appearing(&rows, &appear_scope, appear_live, reset);
         // A local row whose server copy is shown is the same message: draw it once.
         rows.retain(|row| {
             !matches!(row, Row::Message(message) if self.appear_tracker.is_replaced(&message.key))
         });
         assign_series(&mut rows);
+        self.celebrate(&plan.conversation_id, &rows, cx);
         self.apply_rows(rows, reset, cx);
         if self.is_detached() {
             self.scroller
@@ -1636,6 +1638,10 @@ impl ConversationView {
         .detach();
     }
     pub(super) fn mark_read(&mut self, trigger: ReadTrigger, cx: &mut Context<Self>) {
+        // Under the app lock nobody has seen the messages.
+        if app_base::cover::is_locked(cx) {
+            return;
+        }
         // Viewing one meeting must not mark the whole channel read.
         if self.draft_active || self.pinned_thread.is_some() {
             return;

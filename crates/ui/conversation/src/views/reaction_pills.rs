@@ -9,6 +9,7 @@ use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
 use super::avatar::{person_avatar, person_avatar_filling};
+use super::reaction_burst::{Burst, burst_layer};
 use super::reaction_picker::PickHandler;
 use crate::data::Directory;
 use crate::emoticons::emoji_presentation;
@@ -57,6 +58,8 @@ pub struct ReactionControls {
     pub select_tab: SelectTab,
     pub close: Rc<dyn Fn(&mut App)>,
     pub popover: Option<ReactionPopover>,
+    /// The reactions the user just added to this message.
+    pub bursts: Vec<Burst>,
 }
 
 fn face(position: usize, reactor: &Reactor, ring: Hsla, directory: &Directory) -> Div {
@@ -369,10 +372,19 @@ pub fn reaction_pills(
             let open_here = controls
                 .and_then(|controls| controls.popover.as_ref().map(|state| (controls, state)))
                 .filter(|(_, state)| state.anchor_glyph == chip.glyph());
+            let burst = controls.and_then(|controls| {
+                let mut latest_first = controls.bursts.iter().rev();
+                latest_first.find(|burst| burst.of(&chip.glyph()))
+            });
             div()
                 .relative()
                 .flex_none()
                 .child(pill(chip, index, own, directory, react.clone(), controls))
+                .children(burst.map(|burst| {
+                    burst_layer(burst, |size| {
+                        reaction_emoji(&chip.glyph(), &chip.label, size, directory)
+                    })
+                }))
                 .when_some(open_here, |wrapper, (controls, state)| {
                     wrapper.child(popover(chips, state.tab.as_deref(), directory, controls))
                 })

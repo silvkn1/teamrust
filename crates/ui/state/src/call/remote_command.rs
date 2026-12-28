@@ -133,6 +133,29 @@ fn link_failure_notice(target: Option<&MessageLinkTarget>, orgs: &Orgs) -> Strin
 }
 
 impl AppState {
+    /// What a second process may still do while the app lock covers the app: end or quieten
+    /// a call. Nothing that opens a link, joins, or turns a microphone or camera on.
+    pub fn runs_while_locked(text: &str) -> bool {
+        matches!(
+            RemoteCommand::decode(text),
+            Some(
+                RemoteCommand::HangUp
+                    | RemoteCommand::Mute
+                    | RemoteCommand::Camera(false)
+                    | RemoteCommand::StopShare
+            )
+        )
+    }
+
+    /// Of the commands the lock refuses, only a link to open waits for the unlock. The
+    /// others are dropped: nothing joins or turns a microphone on behind the user's back.
+    pub fn waits_for_unlock(text: &str) -> bool {
+        matches!(
+            RemoteCommand::decode(text),
+            Some(RemoteCommand::OpenLink(_))
+        )
+    }
+
     /// Commands a second `teams` process forwards: a message link to open, and the call end-to-end test.
     pub fn run_remote_command(&mut self, text: &str, cx: &mut Context<Self>) {
         match RemoteCommand::decode(text) {
@@ -468,5 +491,50 @@ mod tests {
                 &[("name", "Contoso")],
             )
         );
+    }
+}
+
+#[cfg(test)]
+mod lock_tests {
+    use super::{AppState, RemoteCommand};
+
+    #[test]
+    fn only_a_link_waits_for_the_unlock() {
+        let link = RemoteCommand::OpenLink("msteams:/l/chat/0/0".to_owned());
+        assert!(AppState::waits_for_unlock(&link.encode()));
+        for command in [
+            RemoteCommand::Join("https://teams.microsoft.com/l/meetup-join/x".to_owned()),
+            RemoteCommand::Unmute,
+            RemoteCommand::Camera(true),
+            RemoteCommand::ShareScreen,
+        ] {
+            assert!(
+                !AppState::waits_for_unlock(&command.encode()),
+                "{command:?}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_locked_app_opens_no_links_and_unmutes_nothing() {
+        for command in [
+            RemoteCommand::OpenLink("msteams:/l/chat/0/0".to_owned()),
+            RemoteCommand::Join("https://teams.microsoft.com/l/meetup-join/x".to_owned()),
+            RemoteCommand::Unmute,
+            RemoteCommand::Camera(true),
+            RemoteCommand::ShareScreen,
+            RemoteCommand::EchoCall,
+        ] {
+            assert!(
+                !AppState::runs_while_locked(&command.encode()),
+                "{command:?}"
+            );
+        }
+        for command in [RemoteCommand::HangUp, RemoteCommand::Mute] {
+            assert!(
+                AppState::runs_while_locked(&command.encode()),
+                "{command:?}"
+            );
+        }
     }
 }

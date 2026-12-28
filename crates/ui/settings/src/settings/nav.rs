@@ -55,6 +55,10 @@ const CALENDAR_ACCOUNTS_TERMS: [&str; 12] = [
 fn search_terms(section: SettingsSection) -> Vec<String> {
     match section {
         SettingsSection::General => vec![
+            tr("settings.privacy.enable"),
+            tr("settings.privacy.on_share"),
+            tr("settings.lock.caption"),
+            tr("settings.lock.enable"),
             tr("settings.general.auto_start"),
             tr("settings.general.open_in_background"),
             tr("settings.general.reopen_last_view"),
@@ -96,6 +100,7 @@ fn search_terms(section: SettingsSection) -> Vec<String> {
             tr("settings.notifications.flash_taskbar"),
             tr("settings.notifications.hide_in_calls"),
             tr("settings.notifications.send_test"),
+            tr("settings.notifications.send_sound"),
         ],
         SettingsSection::Appearance => vec![
             tr("settings.appearance.language.title"),
@@ -105,6 +110,8 @@ fn search_terms(section: SettingsSection) -> Vec<String> {
             tr("settings.appearance.theme"),
             tr("settings.appearance.font"),
             tr("settings.appearance.color_scheme"),
+            tr("settings.appearance.animation_speed"),
+            tr("settings.appearance.celebration"),
         ],
         SettingsSection::Chats => vec![
             tr("settings.chats.viewing_chats_channels"),
@@ -120,6 +127,7 @@ fn search_terms(section: SettingsSection) -> Vec<String> {
             tr("settings.chats.muted_section"),
             tr("settings.chats.enter_to"),
             tr("settings.chats.markdown"),
+            tr("settings.chats.quick_replies"),
         ],
         SettingsSection::Calls => vec![tr("settings.calls.ringtones")],
         SettingsSection::Calendar => CALENDAR_VIEW_TERMS.iter().map(|key| tr(key)).collect(),
@@ -479,6 +487,8 @@ mod tests {
     fn search_term_keys(section: SettingsSection) -> &'static [&'static str] {
         match section {
             SettingsSection::General => &[
+                "settings.privacy.enable",
+                "settings.privacy.on_share",
                 "settings.general.auto_start",
                 "settings.general.open_in_background",
                 "settings.general.reopen_last_view",
@@ -532,6 +542,7 @@ mod tests {
                 "settings.chats.muted_section",
                 "settings.chats.enter_to",
                 "settings.chats.markdown",
+                "settings.chats.quick_replies",
             ],
             SettingsSection::Devices => &[
                 "settings.devices.auto_gain",
@@ -567,6 +578,11 @@ mod tests {
             "\n",
             include_str!("google_client_form.rs"),
         );
+        let chats_source = concat!(
+            include_str!("chats.rs"),
+            "\n",
+            include_str!("quick_replies_form.rs"),
+        );
         let general_source = concat!(
             include_str!("general.rs"),
             "\n",
@@ -579,7 +595,7 @@ mod tests {
                 include_str!("notifications.rs"),
             ),
             (SettingsSection::Appearance, include_str!("appearance.rs")),
-            (SettingsSection::Chats, include_str!("chats.rs")),
+            (SettingsSection::Chats, chats_source),
             (SettingsSection::Devices, include_str!("devices.rs")),
             (SettingsSection::Calendar, include_str!("calendar.rs")),
             (SettingsSection::CalendarAccounts, calendar_accounts_source),

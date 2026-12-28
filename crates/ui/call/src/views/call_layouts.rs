@@ -1,5 +1,6 @@
 use std::time::Instant;
 
+use app_ui_kit::privacy;
 use app_ui_kit::render::elements::emoji_text;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{
@@ -199,7 +200,7 @@ fn chat_bubbles(
                                 div()
                                     .min_w_0()
                                     .truncate()
-                                    .child(emoji_text(bubble.text.clone())),
+                                    .child(privacy::cover(emoji_text(bubble.text.clone()))),
                             ),
                     )
                     .on_click(move |_, _, cx| {

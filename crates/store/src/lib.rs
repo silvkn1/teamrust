@@ -1,5 +1,6 @@
 pub mod account;
 mod activity;
+pub mod app_lock;
 mod app_settings;
 mod attachment_images;
 mod avatars;
@@ -24,6 +25,7 @@ mod outbox;
 mod presence;
 mod proposals;
 mod read_horizons;
+mod reminders;
 mod search;
 mod sidebar;
 mod store;
@@ -56,6 +58,7 @@ pub use models::{
     OutboxState, OutboxTarget, ReadHorizonRecord, RecentScope, SavedRecording, SearchHit, Sidebar,
     SidebarTeam, SyncState, TeamLayoutRecord, TeamRecord, TeamRights, UNKNOWN_USER_NAME, is_bot_id,
 };
+pub use reminders::{DELETED_PREVIEW, REMINDER_PREVIEW_CHARS, Reminder};
 pub use search::{HIGHLIGHT_END, HIGHLIGHT_START, is_cjk};
 pub use sidebar::{NameSortKey, folded_name, name_sort_key};
 pub use store::{DATA_DIR_NAME, Store, default_database_path, report_slow_locks_to};

@@ -19,7 +19,9 @@ use windows::Win32::UI::Shell::SHCreateMemStream;
 use windows::Win32::UI::WindowsAndMessaging::*;
 use windows::core::{HSTRING, Interface, PWSTR, w};
 
-use crate::dialog::{DialogCommand, DialogEvent, DialogMode, DialogSpec, NEW_WINDOW_KIND};
+use crate::dialog::{
+    COVER, DialogCommand, DialogEvent, DialogMode, DialogSpec, NEW_WINDOW_KIND, is_covered,
+};
 use crate::host::{Shared, fit, shared as running_host};
 
 const DIALOG_CLASS: windows::core::PCWSTR = w!("RustyTeamsDialog");
@@ -76,9 +78,14 @@ pub(crate) fn open(
             events,
         },
     );
-    unsafe {
-        let _ = ShowWindow(window, SW_SHOW);
-        let _ = SetForegroundWindow(window);
+    if let Ok(mut cover) = COVER.lock() {
+        cover.1.push(window.0 as isize);
+    }
+    if !is_covered() {
+        unsafe {
+            let _ = ShowWindow(window, SW_SHOW);
+            let _ = SetForegroundWindow(window);
+        }
     }
     let page = HostPage {
         mode: spec.mode,
@@ -136,6 +143,9 @@ pub(crate) fn close(shared: &Rc<Shared>, id: u64) {
             let _ = view.controller.Close();
         }
         let _ = DestroyWindow(dialog.window);
+    }
+    if let Ok(mut cover) = COVER.lock() {
+        cover.1.retain(|&window| window != dialog.window.0 as isize);
     }
     let _ = dialog.events.send(DialogEvent::Closed);
 }
@@ -514,6 +524,14 @@ extern "system" fn dialog_procedure(
         return unsafe { DefWindowProcW(window, message, wparam, lparam) };
     };
     match message {
+        // Covered, nothing shows the window: not the system either, as when its owner is
+        // restored.
+        WM_WINDOWPOSCHANGING if is_covered() => {
+            // SAFETY: for this message the parameter points to the position being set.
+            let position = unsafe { &mut *(lparam.0 as *mut WINDOWPOS) };
+            position.flags &= !SWP_SHOWWINDOW;
+            unsafe { DefWindowProcW(window, message, wparam, lparam) }
+        }
         WM_SIZE => {
             let id = id_of(&shared, window);
             let controller = id.and_then(|id| {

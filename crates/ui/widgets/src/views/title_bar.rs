@@ -70,6 +70,19 @@ fn mode_pill(label: String) -> Div {
     title_pill(label, theme::amber()).debug_selector(|| "shell/title-bar/mode-pill".into())
 }
 
+/// Says that privacy mode is on; a click switches it off.
+fn privacy_pill() -> impl IntoElement {
+    title_pill(tr("privacy.title"), theme::accent_text())
+        .id("title-bar-privacy")
+        .debug_selector(|| "shell/title-bar/privacy-pill".into())
+        .cursor_pointer()
+        .occlude()
+        .tooltip(|window, cx| {
+            gpui_kit::component::tooltip::Tooltip::new(tr("privacy.switch_off")).build(window, cx)
+        })
+        .on_click(|_, _, cx| crate::privacy::set_on(false, cx))
+}
+
 fn account_pill(account: SharedString) -> Div {
     title_pill(account, theme::accent_text())
         .debug_selector(|| "shell/title-bar/account-pill".into())
@@ -414,7 +427,8 @@ impl RenderOnce for TitleBarRow {
                 )
             })
             .children(self.account.map(account_pill))
-            .children(self.mode_label.map(mode_pill));
+            .children(self.mode_label.map(mode_pill))
+            .children(app_ui_kit::privacy::is_on(cx).then(privacy_pill));
         let trailing = h_flex()
             .debug_selector(|| "shell/title-bar/trailing".into())
             .flex_none()

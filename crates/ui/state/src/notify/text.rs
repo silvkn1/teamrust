@@ -59,6 +59,16 @@ impl ToastText {
     }
 }
 
+/// What an agent toast says under its title: its text comes from chats, so it is hidden
+/// with the previews.
+pub fn agent_body(body: &str, preview_on: bool) -> String {
+    if preview_on {
+        body.to_owned()
+    } else {
+        app_base::ui_locale::tr("state.notify.agent_hidden")
+    }
+}
+
 pub fn describe(model: &ToastModel, preview_on: bool) -> ToastText {
     let unknown_sender = app_base::ui_locale::tr("state.message.unknown_author");
     let sender = if model.sender_name.trim().is_empty() {
@@ -67,17 +77,20 @@ pub fn describe(model: &ToastModel, preview_on: bool) -> ToastText {
         model.sender_name.as_str()
     };
     let title = match &model.kind {
+        _ if model.reminder => app_base::ui_locale::tr("state.notify.reminder_title"),
         _ if model.urgent => urgent_toast_title(sender),
         ChatKind::Group { .. } => model.chat_title.clone(),
         ChatKind::Direct | ChatKind::Channel { .. } => sender.to_owned(),
     };
     let subtitle = match &model.org {
+        _ if model.reminder => model.chat_title.clone(),
         Some(org) => org.name.clone(),
         None => subtitle_of(&model.kind),
     };
     let body = match model.preview.text() {
-        Some(text) if preview_on || model.status_change => text.to_owned(),
+        Some(text) if preview_on || (model.status_change && !model.reminder) => text.to_owned(),
         None if preview_on => app_base::ui_locale::tr("state.notify.image"),
+        _ if model.reminder => app_base::ui_locale::tr("state.notify.reminder_hidden"),
         _ => app_base::ui_locale::tr("state.notify.new_message"),
     };
     let prefix = if preview_on && model.kind != ChatKind::Direct {
@@ -138,6 +151,38 @@ pub fn mention_ranges(text: &str) -> Vec<std::ops::Range<usize>> {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn a_reminder_names_its_chat_and_follows_the_preview_setting() {
+        let mut stack = super::super::stack::ToastStack::default();
+        let id = stack.push_reminder(
+            "Rilis",
+            "Laporan",
+            "19:chat",
+            "m1",
+            std::time::Instant::now(),
+        );
+        let toast = stack.get(id).unwrap();
+        assert!(!toast.takes_new_messages());
+        assert_eq!(toast.message_id, "m1");
+        let shown = super::describe(toast, true);
+        assert_eq!(
+            (shown.subtitle.as_str(), shown.preview.as_str()),
+            ("Rilis", "Laporan")
+        );
+        let hidden = super::describe(toast, false);
+        assert!(!hidden.preview.contains("Laporan"));
+    }
+
+    #[test]
+    fn privacy_mode_makes_a_toast_say_only_that_there_is_a_new_message() {
+        let settings = crate::notify::rules::Settings::default();
+        let preview_on = crate::notify::rules::preview_shown(&settings, true);
+        let toast = model(ChatKind::Direct, Preview::Text("Kode 48217".into()));
+        assert_eq!(describe(&toast, preview_on).preview, "New message");
+        assert!(!describe(&toast, preview_on).narration().contains("48217"));
+        assert!(crate::notify::rules::preview_shown(&settings, false));
+    }
+
     use std::time::Instant;
 
     use super::*;
@@ -165,6 +210,7 @@ mod tests {
             fade: Fade::shown(Instant::now()),
             agent: None,
             status_change: false,
+            reminder: false,
             urgent: false,
             org: None,
             source: None,

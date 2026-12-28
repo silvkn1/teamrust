@@ -1,6 +1,37 @@
-use std::sync::{Arc, mpsc};
+use std::sync::{Arc, Mutex, mpsc};
+
+use windows::Win32::Foundation::HWND;
+use windows::Win32::UI::WindowsAndMessaging::{SW_HIDE, SW_SHOWNA, ShowWindowAsync};
 
 use crate::transport::UiRequest;
+
+/// Whether the app lock covers the app, and the dialog windows it has to hide.
+pub(crate) static COVER: Mutex<(bool, Vec<isize>)> = Mutex::new((false, Vec::new()));
+
+pub(crate) fn is_covered() -> bool {
+    COVER.lock().is_ok_and(|cover| cover.0)
+}
+
+/// Hides every dialog window while the app is locked and shows it again afterwards, with what
+/// was typed in it. A dialog that opens meanwhile waits hidden.
+pub fn set_covered(covered: bool) {
+    let windows = {
+        let Ok(mut cover) = COVER.lock() else {
+            return;
+        };
+        if cover.0 == covered {
+            return;
+        }
+        cover.0 = covered;
+        cover.1.clone()
+    };
+    let show = if covered { SW_HIDE } else { SW_SHOWNA };
+    for window in windows {
+        // Posted to the thread of the window, which may be busy.
+        // SAFETY: a handle that is gone only makes the call fail.
+        let _ = unsafe { ShowWindowAsync(HWND(window as *mut core::ffi::c_void), show) };
+    }
+}
 
 pub const NEW_WINDOW_KIND: &str = "newWindow";
 

@@ -31,8 +31,8 @@ use super::platform::{
 use super::ring_view::RingView;
 use super::rules::{
     ChatKind, Decision, Environment, Incoming, Preview, Settings, SoundThrottle, decide,
-    decide_proposal, in_call, meeting_start_sound, ringtone_for, should_flash, should_ringback,
-    shows_preview, unread_mention,
+    decide_proposal, in_call, meeting_start_sound, preview_shown, ringtone_for, should_flash,
+    should_ringback, shows_preview, unread_mention,
 };
 use super::settings;
 use super::sound_cache::{self, SoundHandle};
@@ -42,7 +42,7 @@ use super::stack::{
     ToastModel, ToastStack,
 };
 use super::taskbar::taskbar_badge_count;
-use super::text::{DrawnPreview, ToastText, describe};
+use super::text::{DrawnPreview, ToastText, agent_body, describe};
 use super::tick_report::TickReport;
 use super::toast::{PillView, ToastView};
 use super::urgent_repeat::UrgentRepeats;
@@ -57,6 +57,7 @@ use crate::autostart::{self, StartupSettings};
 use crate::call::DemoScene;
 use crate::call::second_ringer::load_second_ringer;
 use crate::data::{self, Directory, PresenceKind};
+use crate::effects;
 use crate::i18n::{tr, tr_with};
 use crate::org_watch::OrgMessage;
 use crate::own_status;
@@ -144,7 +145,25 @@ impl Source {
     }
 }
 
+const HELD_COMMANDS: usize = 8;
+
+/// Whether the Windows session is locked, and how long nobody has used the computer.
+pub type Presence = fn() -> (bool, Option<Duration>);
+
+fn system_presence() -> (bool, Option<Duration>) {
+    let session = app_base::user_activity::session_locked();
+    (session, app_base::user_activity::system_idle())
+}
+
+/// Nobody is there to see a toast.
+fn nobody_watches((session_locked, idle): (bool, Option<Duration>)) -> bool {
+    session_locked || idle.is_some_and(|idle| idle >= app_base::user_activity::IDLE_AFTER)
+}
+
 pub struct NotificationCenter {
+    presence: Presence,
+    /// Commands of a second process that wait for the unlock.
+    held_commands: Vec<String>,
     app: Entity<AppState>,
     /// The home org: rings and meeting reminders come from its registration and calendar.
     home: Entity<AppState>,
@@ -230,6 +249,25 @@ impl NotificationCenter {
         };
         let last_tray_presence = tray.as_ref().map(|_| initial_presence);
         platform::set_window_icon(window, app_icon.png());
+        // The desktop's history keeps message texts outside the app's windows.
+        #[cfg(target_os = "linux")]
+        cx.observe_global::<app_base::cover::Cover>(|this, cx| {
+            if app_base::cover::is_locked(cx) {
+                this.desktop_clear_history = true;
+                this.sync_windows(cx);
+                cx.notify();
+            }
+        })
+        .detach();
+        cx.observe_global::<app_ui_kit::privacy::PrivacyMode>(|this, cx| {
+            // The desktop's history keeps the texts that went out uncovered.
+            #[cfg(target_os = "linux")]
+            if app_ui_kit::privacy::is_on(cx) {
+                this.desktop_clear_history = true;
+            }
+            this.sync_windows(cx);
+        })
+        .detach();
         let appearance_observation = cx.observe_global::<ActiveAppearance>(|this, cx| {
             this.apply_app_icon(active_appearance::current(cx).app_icon, cx)
         });
@@ -278,6 +316,8 @@ impl NotificationCenter {
             ringback: None,
             reconnecting: None,
             preview: None,
+            presence: system_presence,
+            held_commands: Vec::new(),
             demo_mode: app.read(cx).mode.demo,
             pill: None,
             pill_opening: false,
@@ -416,8 +456,8 @@ impl NotificationCenter {
             .fold(0., f32::max)
     }
 
-    fn animated(&self, duration: Duration) -> Duration {
-        if self.animations {
+    fn animated(&self, duration: Duration, cx: &App) -> Duration {
+        if self.animations && !cx.reduce_motion() {
             duration
         } else {
             Duration::ZERO
@@ -816,9 +856,12 @@ impl NotificationCenter {
     }
 
     fn main_window_active(&self, cx: &mut Context<Self>) -> bool {
-        self.main_window
-            .update(cx, |_, window, _| window.is_window_active())
-            .unwrap_or(false)
+        // A chat under the app lock is not in front of anyone: its messages still notify.
+        !app_base::cover::is_locked(cx)
+            && self
+                .main_window
+                .update(cx, |_, window, _| window.is_window_active())
+                .unwrap_or(false)
     }
 
     fn handle_incoming_from(
@@ -1020,6 +1063,87 @@ impl NotificationCenter {
         self.sync_windows(cx);
     }
 
+    /// Another source of the presence than the system, for tests.
+    pub fn set_presence(&mut self, presence: Presence) {
+        self.presence = presence;
+    }
+
+    /// Reminders of every loaded org. While notifications are held back (do not disturb,
+    /// paused, turned off) or nobody would see them, they stay due and show afterwards.
+    fn show_due_reminders(&mut self, cx: &mut Context<Self>) {
+        let utc = Utc::now();
+        let waiting: Vec<Entity<AppState>> = self
+            .sources
+            .iter()
+            .map(|source| &source.state)
+            .filter(|state| {
+                let reminders = &state.read(cx).message_reminders;
+                reminders
+                    .iter()
+                    .any(|reminder| !reminder.shown && reminder.due_at <= utc)
+            })
+            .cloned()
+            .collect();
+        if waiting.is_empty() || app_base::cover::is_locked(cx) || nobody_watches((self.presence)())
+        {
+            return;
+        }
+        let decision = self.own_feature_decision(cx);
+        if !decision.toast {
+            return;
+        }
+        let now = Instant::now();
+        let mut shown = false;
+        for source in waiting {
+            let due = source.update(cx, |state, cx| state.take_due_reminders(utc, cx));
+            let org = (source != self.app)
+                .then(|| source.read(cx).orgs.current().cloned())
+                .flatten();
+            for reminder in due {
+                let title = {
+                    let state = source.read(cx);
+                    selection_for_or_store(&state.sidebar, &state.store, &reminder.conversation_id)
+                        .map(|selection| {
+                            crate::app_state::selection_title(&state.sidebar, &selection)
+                        })
+                        .unwrap_or_default()
+                };
+                let id = self.stack.push_reminder(
+                    &title,
+                    &reminder.preview,
+                    &reminder.conversation_id,
+                    &reminder.message_id,
+                    now,
+                );
+                if let Some(model) = self.stack.get_mut(id) {
+                    model.time = crate::format::clock_label(&chrono::Local::now());
+                    model.org = org.clone();
+                    model.source = Some(source.clone());
+                }
+                shown = true;
+            }
+        }
+        if !shown {
+            return;
+        }
+        if decision.sound && !self.app.read(cx).mode.demo {
+            self.play_notification_sound(cx);
+        }
+        self.sync_windows(cx);
+    }
+
+    /// The user clicked or closed a reminder: it is done.
+    fn settle_reminder(&mut self, id: u64, cx: &mut Context<Self>) {
+        let Some(toast) = self.stack.get(id).filter(|toast| toast.reminder) else {
+            return;
+        };
+        let (conversation_id, message_id) =
+            (toast.conversation_id.clone(), toast.message_id.clone());
+        self.toast_state(id).update(cx, |state, cx| {
+            state.delete_reminder(&conversation_id, &message_id, cx)
+        });
+    }
+
     pub fn agent_toast_follow_up(&mut self, id: u64, cx: &mut Context<Self>) {
         let Some(agent) = self.stack.get(id).and_then(|toast| toast.agent.clone()) else {
             return;
@@ -1125,9 +1249,12 @@ impl NotificationCenter {
             .iter()
             .map(|toast| {
                 let lines = match &toast.agent {
-                    Some(agent) => wrapped_lines(&agent.body, layout::AGENT_BODY_WIDTH, cx),
+                    Some(agent) => {
+                        let body = agent_body(&agent.body, self.preview_on(cx));
+                        wrapped_lines(&body, layout::AGENT_BODY_WIDTH, cx)
+                    }
                     None => {
-                        let text = describe(toast, shows_preview(&self.settings));
+                        let text = describe(toast, self.preview_on(cx));
                         preview_lines(&self.drawn_preview(toast, &text, cx).text, cx)
                     }
                 };
@@ -1324,6 +1451,11 @@ impl NotificationCenter {
         self.sync_windows(cx);
     }
 
+    /// What the toasts and the system's notifications may show of a message.
+    pub(super) fn preview_on(&self, cx: &App) -> bool {
+        preview_shown(&self.settings, app_ui_kit::privacy::is_on(cx))
+    }
+
     fn sync_windows(&mut self, cx: &mut Context<Self>) {
         #[cfg(target_os = "linux")]
         if self.desktop.is_some() {
@@ -1394,7 +1526,7 @@ impl NotificationCenter {
             return;
         }
         if let Some(native) = window.native {
-            let offset = self.slide_offset(window.opened, area);
+            let offset = self.slide_offset(window.opened, area, cx);
             window.place(native, slot, slot.x + offset, cx);
         }
     }
@@ -1591,8 +1723,8 @@ impl NotificationCenter {
         );
     }
 
-    fn slide_offset(&self, opened: Instant, area: WorkArea) -> i32 {
-        if !self.animations {
+    fn slide_offset(&self, opened: Instant, area: WorkArea, cx: &App) -> i32 {
+        if !self.animations || cx.reduce_motion() {
             return 0;
         }
         let progress = (opened.elapsed().as_secs_f32() / SLIDE_DURATION.as_secs_f32()).min(1.);
@@ -1616,7 +1748,7 @@ impl NotificationCenter {
         let offset = self
             .windows
             .get(&id)
-            .map(|window| self.slide_offset(window.opened, area))
+            .map(|window| self.slide_offset(window.opened, area, cx))
             .unwrap_or(0);
         if let Some(window) = self.windows.get(&id)
             && let Some(native) = window.native
@@ -1700,24 +1832,25 @@ impl NotificationCenter {
     fn drop_toast(&mut self, id: u64, cx: &mut Context<Self>) {
         #[cfg(target_os = "linux")]
         self.queue_desktop_close(DesktopKey::Message(id));
-        let fast = self.animated(FAST_FADE);
+        let fast = self.animated(FAST_FADE, cx);
         self.stack.dismiss(id, Instant::now(), fast);
         cx.notify();
     }
 
     pub fn hide_all(&mut self, cx: &mut Context<Self>) {
         for id in self.stack.ids() {
+            self.settle_reminder(id, cx);
             self.drop_toast(id, cx);
         }
     }
 
-    fn sync_hover_hold(&mut self, now: Instant) {
+    fn sync_hover_hold(&mut self, now: Instant, cx: &App) {
         let any_hovered = self.stack.any_hovered();
         if !any_hovered && !self.hover_hold {
             return;
         }
         if any_hovered {
-            let fast = self.animated(FAST_FADE);
+            let fast = self.animated(FAST_FADE, cx);
             self.stack.restore(now, fast);
         }
         for id in self.stack.ids() {
@@ -1740,7 +1873,7 @@ impl NotificationCenter {
 
     fn tick(&mut self, cx: &mut Context<Self>) {
         let now = Instant::now();
-        let (fade_in, slow) = (self.animated(FADE_IN), self.animated(SLOW_FADE));
+        let (fade_in, slow) = (self.animated(FADE_IN, cx), self.animated(SLOW_FADE, cx));
         for id in self.stack.expired(now) {
             self.stack.fade_out(id, now, slow);
         }
@@ -1753,10 +1886,11 @@ impl NotificationCenter {
             cx.notify();
         }
         self.stack.promote(now, fade_in);
-        self.sync_hover_hold(now);
+        self.sync_hover_hold(now, cx);
         if !self.urgent_repeats.is_empty() {
             self.repeat_urgent(cx);
         }
+        self.show_due_reminders(cx);
         if !self.home.read(cx).rings.is_empty() {
             self.home.update(cx, |state, cx| state.tick_rings(cx));
         }
@@ -1819,7 +1953,18 @@ impl NotificationCenter {
             let token = single_instance::take_activation_token();
             self.raise_main_window_for_launch(token, cx);
         }
-        for command in single_instance::take_commands() {
+        // While the app is locked only commands that end or quieten a call run. The others,
+        // such as an opened link, wait for the unlock.
+        let mut commands = std::mem::take(&mut self.held_commands);
+        commands.extend(single_instance::take_commands());
+        for command in commands {
+            if app_base::cover::is_locked(cx) && !AppState::runs_while_locked(&command) {
+                if AppState::waits_for_unlock(&command) && self.held_commands.len() < HELD_COMMANDS
+                {
+                    self.held_commands.push(command);
+                }
+                continue;
+            }
             self.calls
                 .update(cx, |state, cx| state.run_remote_command(&command, cx));
         }
@@ -2036,7 +2181,7 @@ impl NotificationCenter {
         if self.desktop.is_none() {
             return;
         }
-        let preview_on = shows_preview(&self.settings);
+        let preview_on = self.preview_on(cx);
         let message_labels = Self::message_labels();
         let ring_labels = Self::ring_labels();
         let meeting_labels = Self::meeting_labels();
@@ -2147,6 +2292,15 @@ impl NotificationCenter {
             visible_logical.insert(payload.key.replace_token());
             visible.push(Self::to_bus(payload, None, None));
         }
+        if app_base::cover::is_locked(cx) {
+            // The system shows these outside the app's windows: no names, text or actions.
+            for notification in &mut visible {
+                notification.summary = app_base::app_name().into_owned();
+                notification.body = tr("lock.notification");
+                notification.actions.clear();
+                notification.image = None;
+            }
+        }
         self.desktop_avatar_cache
             .retain(|user_id, _| used_avatars.contains(user_id));
         let mut close = std::mem::take(&mut self.desktop_close);
@@ -2193,6 +2347,11 @@ impl NotificationCenter {
                     logical_key,
                     reason,
                 } => {
+                    if reason == CLOSED_BY_USER
+                        && let Some(DesktopKey::Message(id)) = parse_logical_key(&logical_key)
+                    {
+                        self.settle_reminder(id, cx);
+                    }
                     if reason == CLOSED_BY_USER
                         && let Some(DesktopKey::Meeting(toast_id)) = parse_logical_key(&logical_key)
                     {
@@ -2257,6 +2416,18 @@ impl NotificationCenter {
     fn poll_tray(&mut self, cx: &mut Context<Self>) {
         let commands = self.tray.as_ref().map(Tray::poll).unwrap_or_default();
         for command in commands {
+            // Under the app lock the tray changes nothing in the account.
+            if app_base::cover::is_locked(cx)
+                && matches!(
+                    command,
+                    TrayCommand::SetStatus(_)
+                        | TrayCommand::SetStatusDuration(_)
+                        | TrayCommand::ResetStatus
+                )
+            {
+                self.sync_tray(cx);
+                continue;
+            }
             match command {
                 TrayCommand::Toggle => self.toggle_main_window(cx),
                 TrayCommand::Open => self.raise_main_window(cx),
@@ -2470,11 +2641,12 @@ impl NotificationCenter {
             return;
         }
         toast.hovered = hovered;
-        self.sync_hover_hold(now);
+        self.sync_hover_hold(now, cx);
         cx.notify();
     }
 
     pub fn dismiss(&mut self, id: u64, cx: &mut Context<Self>) {
+        self.settle_reminder(id, cx);
         self.drop_toast(id, cx);
     }
 
@@ -2508,6 +2680,9 @@ impl NotificationCenter {
         let source = self.toast_state(id);
         let state = source.read(cx);
         let (mode, engine) = (state.mode, state.engine.clone());
+        if mode.demo || (!mode.read_only && engine.is_some()) {
+            effects::play_send_sound(&source, cx);
+        }
         let outcome: Result<(), ()> = if mode.demo {
             Ok(())
         } else if mode.read_only {
@@ -2597,6 +2772,9 @@ impl NotificationCenter {
     }
 
     pub fn mark_read(&mut self, id: u64, cx: &mut Context<Self>) {
+        if app_base::cover::is_locked(cx) {
+            return;
+        }
         if self.is_dismissed(id) {
             return;
         }
@@ -2616,6 +2794,11 @@ impl NotificationCenter {
         if self.is_dismissed(id) {
             return;
         }
+        if app_base::cover::is_locked(cx) {
+            app_widgets::main_window::show(cx);
+            return;
+        }
+        self.settle_reminder(id, cx);
         if let Some((org, conversation_id)) = self
             .stack
             .get(id)
@@ -2672,6 +2855,10 @@ impl NotificationCenter {
 
     #[cfg(target_os = "linux")]
     fn handle_expired_action(&mut self, id: u64, action_id: &str, cx: &mut Context<Self>) {
+        if app_base::cover::is_locked(cx) {
+            app_widgets::main_window::show(cx);
+            return;
+        }
         let Some(target) = self.desktop_targets.get(id).cloned() else {
             return;
         };
@@ -2711,6 +2898,9 @@ impl NotificationCenter {
 
     #[cfg(target_os = "linux")]
     fn reply_to_target(&mut self, id: u64, text: String, cx: &mut Context<Self>) {
+        if app_base::cover::is_locked(cx) {
+            return;
+        }
         let Some(target) = self.desktop_targets.get(id).cloned() else {
             return;
         };

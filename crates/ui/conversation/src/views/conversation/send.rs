@@ -337,7 +337,9 @@ impl ConversationView {
         let typed = self
             .composer
             .update(cx, |composer, _| composer.take_submitted_from());
-        if let Some(typed) = typed.filter(|_| !cx.reduce_motion()) {
+        if let Some(typed) =
+            typed.filter(|_| !cx.reduce_motion() && !app_ui_kit::privacy::is_on(cx))
+        {
             self.appear_tracker.launch_from(typed);
         }
         self.leave_detached(cx);
@@ -377,6 +379,7 @@ impl ConversationView {
         {
             let chat_id = current.selection.conversation_id().to_owned();
             self.send_demo_echo(id, chat_id, outgoing, cx);
+            effects::play_send_sound(&self.app, cx);
             return;
         }
         if mode.read_only || mode.demo {
@@ -410,6 +413,7 @@ impl ConversationView {
             thread_root_id.clone(),
             cx,
         );
+        effects::play_send_sound(&self.app, cx);
         self.app
             .update(cx, |state, _| state.begin_outbox_compose(id.clone()));
         if let Some(record) = outbox_record(
@@ -672,6 +676,7 @@ impl ConversationView {
         }
         if mode.demo {
             self.send_demo_new_chat(&outgoing, &recipients, topic.as_deref(), cx);
+            effects::play_send_sound(&self.app, cx);
             return;
         }
         let Some(engine) = engine else {
@@ -697,6 +702,7 @@ impl ConversationView {
         self.notice = None;
         let key = self.next_pending_key();
         self.push_pending(key.clone(), Utc::now(), &outgoing, None, cx);
+        effects::play_send_sound(&self.app, cx);
         self.rebuild(true, cx);
         let recipients_for_finish = user_ids.clone();
         let receiver = runtime::spawn(async move {

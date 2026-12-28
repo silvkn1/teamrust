@@ -396,6 +396,7 @@ dependencies = [
  "wayland-client",
  "wayland-protocols",
  "windows 0.62.2",
+ "windows-future 0.3.2",
  "wl-clipboard-rs",
  "zbus 5.19.0",
 ]
@@ -797,6 +798,7 @@ dependencies = [
  "gpui-kit",
  "gpui-pre-linux",
  "image",
+ "log",
  "mcp",
  "store",
  "teams-core",
@@ -9605,6 +9607,7 @@ dependencies = [
  "directories",
  "keyring",
  "log",
+ "ring",
  "rusqlite",
  "scraper",
  "serde",

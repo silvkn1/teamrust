@@ -1,5 +1,6 @@
 use super::*;
 
+use app_ui_kit::privacy;
 use app_ui_kit::render::elements::emoji_text;
 
 use super::BUTTON_ICON_SCALE;
@@ -264,13 +265,14 @@ impl Composer {
                                     None => tr("composer.render.editing"),
                                 }),
                         )
-                        .child(
+                        .child(privacy::zone(
+                            "privacy-edit-excerpt",
                             div()
                                 .truncate()
                                 .text_size(theme::text_small())
                                 .text_color(theme::text_muted())
-                                .child(emoji_text(edit.excerpt.clone())),
-                        ),
+                                .child(privacy::cover(emoji_text(edit.excerpt.clone()))),
+                        )),
                 )
                 .child(
                     div()
@@ -316,13 +318,14 @@ impl Composer {
                                     &[("name", reply.author.as_str())],
                                 )),
                         )
-                        .child(
+                        .child(privacy::zone(
+                            "privacy-reply-excerpt",
                             div()
                                 .truncate()
                                 .text_size(theme::text_small())
                                 .text_color(theme::text_muted())
-                                .child(emoji_text(reply.excerpt.clone())),
-                        ),
+                                .child(privacy::cover(emoji_text(reply.excerpt.clone()))),
+                        )),
                 )
                 .child(
                     div()

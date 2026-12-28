@@ -1,6 +1,7 @@
 use std::time::Duration;
 
 use crate::i18n::tr;
+use app_ui_kit::privacy;
 use chrono::{Local, NaiveDate};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -499,7 +500,7 @@ impl FindPanel {
                 )
             })
             .collect();
-        v_flex()
+        let row = v_flex()
             .id(ElementId::NamedInteger("find-hit".into(), index as u64))
             .mx(px(8.))
             .px(px(8.))
@@ -535,9 +536,15 @@ impl FindPanel {
                     .text_color(theme::text_soft())
                     .line_clamp(2)
                     .text_ellipsis()
-                    .child(StyledText::new(hit.text.clone()).with_highlights(marks)),
+                    .child(privacy::cover(
+                        StyledText::new(hit.text.clone()).with_highlights(marks),
+                    )),
             )
-            .on_click(cx.listener(move |panel, _, _, cx| panel.pick(index, cx)))
+            .on_click(cx.listener(move |panel, _, _, cx| panel.pick(index, cx)));
+        privacy::zone(
+            ElementId::NamedInteger("privacy-find".into(), index as u64),
+            row,
+        )
     }
 }
 

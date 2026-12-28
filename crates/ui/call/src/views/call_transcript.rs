@@ -1,3 +1,4 @@
+use app_ui_kit::privacy;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{
@@ -125,8 +126,9 @@ impl Render for TranscriptPanel {
             .map(|transcript| transcript.filtered(&query))
             .unwrap_or_default()
             .into_iter()
-            .map(|entry| {
-                v_flex()
+            .enumerate()
+            .map(|(index, entry)| {
+                let line = v_flex()
                     .gap(px(2.))
                     .child(
                         h_flex()
@@ -151,9 +153,9 @@ impl Render for TranscriptPanel {
                     .child(
                         div()
                             .text_size(theme::text_label())
-                            .child(entry.text.clone()),
-                    )
-                    .into_any_element()
+                            .child(privacy::cover(SharedString::from(entry.text.clone()))),
+                    );
+                privacy::zone(("privacy-transcript", index), line).into_any_element()
             })
             .collect();
         let hint = rows.is_empty().then(|| {

@@ -1,3 +1,4 @@
+use app_ui_kit::privacy;
 use app_ui_kit::render::elements::emoji_text;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::scroll::ScrollableElement as _;
@@ -414,7 +415,10 @@ impl ForwardDialog {
                 self.source
                     .messages
                     .iter()
-                    .map(|item| preview_quote(item, lines)),
+                    .enumerate()
+                    .map(|(index, item)| {
+                        privacy::zone(("privacy-forward", index), preview_quote(item, lines))
+                    }),
             )
     }
 }
@@ -466,7 +470,7 @@ fn preview_quote(item: &ForwardItem, lines: usize) -> Div {
                 .text_ellipsis()
                 .text_size(theme::text_small())
                 .text_color(theme::text_muted())
-                .child(emoji_text(text)),
+                .child(privacy::cover(emoji_text(text))),
         )
 }
 

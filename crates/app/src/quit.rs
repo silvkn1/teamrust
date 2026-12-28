@@ -236,7 +236,19 @@ fn request_now(from: QuitFrom, cx: &mut App) {
     if phase(cx) == Phase::Asking && question(cx) == Question::Gone {
         set_phase(Phase::Idle, cx);
     }
-    match current_step(cx) {
+    let step = current_step(cx);
+    // Under the app lock the question would sit under the cover: hang up and quit.
+    if app_base::cover::is_locked(cx) && matches!(step, Step::Ask | Step::ShowDialog) {
+        match app_state(cx) {
+            Some(state) => {
+                set_phase(Phase::HangingUp, cx);
+                hang_up_and_quit(state, cx);
+            }
+            None => quit_now(cx),
+        }
+        return;
+    }
+    match step {
         Step::QuitNow => quit_now(cx),
         Step::Ask => {
             let Some(state) = app_state(cx) else {

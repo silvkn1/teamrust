@@ -4,6 +4,7 @@ use std::collections::{HashMap, HashSet, VecDeque};
 use std::ops::Range;
 use std::rc::Rc;
 
+use app_ui_kit::privacy;
 use app_ui_kit::render::elements::emoji_text;
 use chrono::{DateTime, Local, NaiveDate, TimeZone, Utc};
 use gpui_kit::assets::IconName;
@@ -348,7 +349,8 @@ impl ActivityPanel {
         } else {
             text.headline
         };
-        row_frame(RowParts {
+        let zone_id = SharedString::from(format!("privacy-activity-{id}"));
+        let row = row_frame(RowParts {
             element_id: format!("activity-row-{id}"),
             avatar: avatar.into_any_element(),
             marker,
@@ -364,8 +366,8 @@ impl ActivityPanel {
                 move |cx: &mut App| activity.update(cx, |activity, cx| activity.mark_read(&id, cx))
             }),
         })
-        .on_click(move |_, _, cx| panel.update(cx, |this, cx| this.open(&id, cx)))
-        .into_any_element()
+        .on_click(move |_, _, cx| panel.update(cx, |this, cx| this.open(&id, cx)));
+        privacy::zone(zone_id, row).into_any_element()
     }
 
     fn proposal_row(
@@ -400,7 +402,8 @@ impl ActivityPanel {
                 )
             }
         };
-        row_frame(RowParts {
+        let zone_id = SharedString::from(format!("privacy-proposal-{}", pending.id));
+        let row = row_frame(RowParts {
             element_id: format!("activity-proposal-{}", pending.id),
             avatar: agent_avatar().into_any_element(),
             marker,
@@ -413,8 +416,8 @@ impl ActivityPanel {
             time: format::list_time_label(pending.created_at, today, offset),
             mark_read: Rc::new(move |cx: &mut App| agent_api::mark_proposal_seen(&proposal_id, cx)),
         })
-        .on_click(move |_, _, cx| panel.update(cx, |this, cx| this.open_proposal(&opened, cx)))
-        .into_any_element()
+        .on_click(move |_, _, cx| panel.update(cx, |this, cx| this.open_proposal(&opened, cx)));
+        privacy::zone(zone_id, row).into_any_element()
     }
 
     fn open_proposal(&mut self, pending: &PendingProposal, cx: &mut Context<Self>) {
@@ -516,7 +519,7 @@ fn row_frame(parts: RowParts) -> Stateful<Div> {
                         .truncate()
                         .text_size(theme::text_small())
                         .text_color(theme::text_muted())
-                        .child(line)
+                        .child(privacy::cover(SharedString::from(line)))
                 })),
         )
         .child(
@@ -612,7 +615,7 @@ fn marker_frame(row_group: SharedString) -> Div {
 }
 
 fn detail_text(text: String) -> Div {
-    div().truncate().child(emoji_text(text))
+    div().truncate().child(privacy::cover(emoji_text(text)))
 }
 
 struct ReactionImages<'a> {

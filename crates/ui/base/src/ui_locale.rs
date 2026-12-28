@@ -512,10 +512,12 @@ mod tests {
         assert!(missing.is_empty(), "keys missing from en.yml: {missing:#?}");
     }
 
-    /// Languages that still lack keys, which then show in English. Every other language has
-    /// every key of `en.yml`, so a change that adds a key translates it into each of them. Once
-    /// a language here is complete, the test below asks to take it off, and it stays complete.
-    const PARTIAL_LOCALES: [&str; 3] = ["es", "ja", "nl"];
+    /// Languages that still lack keys, which then show in English. teamrust keeps English and
+    /// Indonesian complete; the others came with Rusty Teams and miss what teamrust added.
+    const PARTIAL_LOCALES: [&str; 15] = [
+        "ar", "de", "es", "fr", "it", "ja", "ko", "nl", "pl", "pt-BR", "sk", "tr", "uk", "zh-CN",
+        "zh-TW",
+    ];
 
     #[test]
     fn locale_files_share_placeholders_and_complete_languages_stay_complete() {

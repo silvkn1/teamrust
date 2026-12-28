@@ -276,6 +276,19 @@ impl ConversationView {
         }
     }
 
+    pub(super) fn remind_later(
+        &mut self,
+        message_id: &str,
+        choice: app_base::schedule_time::RemindChoice,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(conversation_id) = self.conversation_id() {
+            self.app.update(cx, |state, cx| {
+                state.remind_later(&conversation_id, message_id, choice, cx)
+            });
+        }
+    }
+
     pub(super) fn toggle_pinned(
         &mut self,
         message_id: &str,

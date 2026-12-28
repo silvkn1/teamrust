@@ -190,9 +190,10 @@ pub(super) const LIGHT_BASE: Palette = Palette {
     ..DARK_BASE
 };
 
-pub const RUSTY_TEAMS: ColorScheme = ColorScheme {
+/// The scheme of Rusty Teams, under the id it is saved with there. Its greys carry the other colors.
+pub const ORANGE: ColorScheme = ColorScheme {
     id: "rusty-teams",
-    name: "Rusty Teams",
+    name: "Orange",
     dark: Palette {
         background: 0x0f0f10,
         surface: 0x161617,
@@ -282,9 +283,178 @@ pub const RUSTY_TEAMS: ColorScheme = ColorScheme {
     locked_shade: None,
 };
 
+pub const PURPLE: ColorScheme = ColorScheme {
+    id: "purple",
+    name: "Purple",
+    dark: Palette {
+        accent: 0x8b4be0,
+        accent_text: 0xb58ceb,
+        accent_soft: 0xd6c0f4,
+        accent_strong: 0x6838a8,
+        on_accent: 0xffffff,
+        bubble_own: 0x40295f,
+        reaction_on_own: 0x563386,
+        mention_background: 0x382b4a,
+        mention_background_own: 0x302243,
+        own_meta: 0xbcb0cd,
+        own_read: 0xd6c0f4,
+        drop_background: 0x8b4be014,
+        selection: 0x8b4be066,
+        rule_own: 0x563386,
+        toast_mention: 0x2b203b,
+        ..ORANGE.dark
+    },
+    light: Palette {
+        accent: 0x7a35d0,
+        accent_text: 0x7a35d0,
+        accent_soft: 0x622aa6,
+        accent_strong: 0x642bab,
+        on_accent: 0xffffff,
+        bubble_own: 0xeee5f9,
+        reaction_on_own: 0xdccaf3,
+        mention_background: 0xf0e9fa,
+        mention_background_own: 0xdccaf3,
+        own_meta: 0x665480,
+        own_read: 0x7a35d0,
+        drop_background: 0x7a35d014,
+        selection: 0x7a35d040,
+        rule_own: 0xd4bef0,
+        toast_mention: 0xf0e9fa,
+        ..ORANGE.light
+    },
+    locked_shade: None,
+};
+
+pub const BLUE: ColorScheme = ColorScheme {
+    id: "blue",
+    name: "Blue",
+    dark: Palette {
+        accent: 0x2b6fd6,
+        accent_text: 0x73a0e4,
+        accent_soft: 0xb5cdf1,
+        accent_strong: 0x2053a0,
+        on_accent: 0xffffff,
+        bubble_own: 0x1e365c,
+        reaction_on_own: 0x224780,
+        mention_background: 0x253248,
+        mention_background_own: 0x1b2a41,
+        own_meta: 0xabb7cc,
+        own_read: 0xb5cdf1,
+        drop_background: 0x2b6fd614,
+        selection: 0x2b6fd666,
+        rule_own: 0x224780,
+        toast_mention: 0x1a2639,
+        ..ORANGE.dark
+    },
+    light: Palette {
+        accent: 0x1f5fc4,
+        accent_text: 0x1f5fc4,
+        accent_soft: 0x194c9d,
+        accent_strong: 0x194ea1,
+        on_accent: 0xffffff,
+        bubble_own: 0xe2eaf7,
+        reaction_on_own: 0xc5d5f0,
+        mention_background: 0xe6edf9,
+        mention_background_own: 0xc5d5f0,
+        own_meta: 0x4f5f7e,
+        own_read: 0x1f5fc4,
+        drop_background: 0x1f5fc414,
+        selection: 0x1f5fc440,
+        rule_own: 0xb7ccec,
+        toast_mention: 0xe6edf9,
+        ..ORANGE.light
+    },
+    locked_shade: None,
+};
+
+pub const GREEN: ColorScheme = ColorScheme {
+    id: "green",
+    name: "Green",
+    dark: Palette {
+        accent: 0x1a8056,
+        accent_text: 0x68ab8f,
+        accent_soft: 0xafd3c4,
+        accent_strong: 0x146040,
+        on_accent: 0xffffff,
+        bubble_own: 0x173c2e,
+        reaction_on_own: 0x18503a,
+        mention_background: 0x21362f,
+        mention_background_own: 0x172d25,
+        own_meta: 0xa8bab5,
+        own_read: 0xafd3c4,
+        drop_background: 0x1a805614,
+        selection: 0x1a805666,
+        rule_own: 0x18503a,
+        toast_mention: 0x172922,
+        ..ORANGE.dark
+    },
+    light: Palette {
+        accent: 0x14704a,
+        accent_text: 0x14704a,
+        accent_soft: 0x105a3b,
+        accent_strong: 0x105c3d,
+        on_accent: 0xffffff,
+        bubble_own: 0xe0ece7,
+        reaction_on_own: 0xc2dad0,
+        mention_background: 0xe5efeb,
+        mention_background_own: 0xc2dad0,
+        own_meta: 0x4c635f,
+        own_read: 0x14704a,
+        drop_background: 0x14704a14,
+        selection: 0x14704a40,
+        rule_own: 0xb4d1c5,
+        toast_mention: 0xe5efeb,
+        ..ORANGE.light
+    },
+    locked_shade: None,
+};
+
+pub const PINK: ColorScheme = ColorScheme {
+    id: "pink",
+    name: "Pink",
+    dark: Palette {
+        accent: 0xc93a7e,
+        accent_text: 0xdc81ac,
+        accent_soft: 0xecbad2,
+        accent_strong: 0x972c5e,
+        on_accent: 0xffffff,
+        bubble_own: 0x56233c,
+        reaction_on_own: 0x782a50,
+        mention_background: 0x442837,
+        mention_background_own: 0x3d1e2e,
+        own_meta: 0xc6aebc,
+        own_read: 0xecbad2,
+        drop_background: 0xc93a7e14,
+        selection: 0xc93a7e66,
+        rule_own: 0x782a50,
+        toast_mention: 0x361c2a,
+        ..ORANGE.dark
+    },
+    light: Palette {
+        accent: 0xb52a6c,
+        accent_text: 0xb52a6c,
+        accent_soft: 0x912256,
+        accent_strong: 0x942259,
+        on_accent: 0xffffff,
+        bubble_own: 0xf5e3ec,
+        reaction_on_own: 0xecc8d9,
+        mention_background: 0xf7e8ef,
+        mention_background_own: 0xecc8d9,
+        own_meta: 0x745268,
+        own_read: 0xb52a6c,
+        drop_background: 0xb52a6c14,
+        selection: 0xb52a6c40,
+        rule_own: 0xe7bbd0,
+        toast_mention: 0xf7e8ef,
+        ..ORANGE.light
+    },
+    locked_shade: None,
+};
+
+/// The colors of Microsoft Teams.
 pub const TEAMS: ColorScheme = ColorScheme {
     id: "teams",
-    name: "Teams",
+    name: "Indigo",
     dark: Palette {
         background: 0x0a0a0a,
         surface: 0x1f1f1f,
@@ -429,7 +599,8 @@ pub const HIGH_CONTRAST: Palette = Palette {
 
 /// The schemes built into the app. Custom schemes join them at run time, see
 /// [`schemes`].
-pub const SCHEMES: [&ColorScheme; 2] = [&RUSTY_TEAMS, &TEAMS];
+/// The first one is the default.
+pub const SCHEMES: [&ColorScheme; 6] = [&PURPLE, &BLUE, &GREEN, &ORANGE, &PINK, &TEAMS];
 
 static ACTIVE_SCHEME: RwLock<Option<&'static ColorScheme>> = RwLock::new(None);
 static ACTIVE_SHADE: AtomicU8 = AtomicU8::new(0);
@@ -552,8 +723,10 @@ mod tests {
     }
 
     #[test]
-    fn rusty_teams_is_the_default() {
-        assert_eq!(default_scheme().id, "rusty-teams");
+    fn purple_is_the_default_of_six_colors() {
+        assert_eq!(SCHEMES.len(), 6);
+        assert_eq!(default_scheme().id, "purple");
+        assert_eq!(scheme_by_id("rusty-teams"), Some(&ORANGE));
         assert_eq!(scheme_by_id("teams"), Some(&TEAMS));
         assert_eq!(scheme_by_id("solarized"), None);
     }
@@ -686,7 +859,7 @@ mod tests {
         set_thread_shade(Some(Shade::HighContrast));
         assert_eq!(active_palette(), &HIGH_CONTRAST);
         set_thread_scheme(Some("unknown"));
-        assert_eq!(active_scheme().id, "rusty-teams");
+        assert_eq!(active_scheme().id, "purple");
         set_thread_scheme(None);
         set_thread_shade(None);
     }

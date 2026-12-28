@@ -1295,6 +1295,14 @@ impl AppState {
         self.send_call_command(CallCommand::Hangup);
     }
 
+    /// Whether a call, also one on hold, shares this screen.
+    pub fn sharing_screen(&self) -> bool {
+        self.call
+            .iter()
+            .chain(&self.held_call)
+            .any(|call| call.model.local_share_source.is_some())
+    }
+
     /// A call is running or on hold, including one still connecting or ringing out.
     pub fn in_call(&self) -> bool {
         self.call.is_some() || self.held_call.is_some()
@@ -2394,6 +2402,27 @@ mod tests {
             })
         });
         app
+    }
+
+    #[gpui_kit::test]
+    fn a_share_in_either_call_counts_until_that_call_is_gone(cx: &mut TestAppContext) {
+        let app = app_with_call(cx);
+        let other = app_with_call(cx);
+        cx.update(|cx| {
+            let mut second = other.update(cx, |state, _| state.call.take()).unwrap();
+            app.update(cx, |state, _| {
+                assert!(!state.sharing_screen());
+                second.model.local_share_source = Some(calling::ShareSource {
+                    id: 1,
+                    kind: calling::ShareKind::Screen,
+                    title: "Screen 1".into(),
+                });
+                state.held_call = Some(second);
+                assert!(state.sharing_screen(), "the call on hold shares");
+                state.held_call = None;
+                assert!(!state.sharing_screen(), "the call ended during its share");
+            });
+        });
     }
 
     #[gpui_kit::test]

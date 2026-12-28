@@ -11,6 +11,7 @@ use super::account::{
     meeting_chats_detail, preset_detail,
 };
 use crate::app_state::AppState;
+use crate::effects;
 use crate::i18n::tr;
 use crate::notify::NotificationCenter;
 use crate::notify::rules::{Corner, Settings};
@@ -169,6 +170,7 @@ pub fn render(
             |settings| &mut settings.sounds.urgent_sound_type,
         ))
         .children(call_sounds)
+        .child(send_sound_toggle(app, cx))
         .child(caption(tr("settings.caption.teams_and_channels")))
         .child(account_select(
             app,
@@ -420,6 +422,21 @@ fn preview_toggle(app: &Entity<AppState>, on: bool) -> Stateful<Div> {
         app.update(cx, |state, cx| {
             state.save_chat_setting(ChatSettingChange::ShowPreview(!on), cx)
         })
+    })
+}
+
+fn send_sound_toggle(app: &Entity<AppState>, cx: &App) -> Stateful<Div> {
+    let (app, on) = (app.clone(), effects::current(cx).send_sound);
+    toggle_row(
+        "settings-send-sound",
+        tr("settings.notifications.send_sound"),
+        tr("settings.notifications.send_sound_detail"),
+        theme::text_muted(),
+        on,
+    )
+    .on_click(move |_, _, cx| {
+        let store = app.read(cx).store.clone();
+        effects::set_send_sound(!on, &store, cx);
     })
 }
 

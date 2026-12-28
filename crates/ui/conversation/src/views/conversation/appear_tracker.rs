@@ -49,6 +49,11 @@ pub(super) struct AppearTracker {
     entering: HashMap<String, Appearing>,
     launch: Option<TypedText>,
     room: Rc<RefCell<Room>>,
+    // Every message that arrived live, under all its keys, so that none arrives twice.
+    seen: HashSet<String>,
+    arrived: Vec<String>,
+    // Local rows that wait for their send time: their copy arrives like a new message.
+    scheduled: HashSet<String>,
 }
 
 impl AppearTracker {
@@ -62,6 +67,17 @@ impl AppearTracker {
         &self.room
     }
 
+    /// The animation speed factor of the messages that arrive from now on.
+    pub(super) fn set_pace(&mut self, pace: f32) {
+        self.room.borrow_mut().set_pace(pace);
+    }
+
+    /// The keys of the messages that arrived live since the last call, each message once. A
+    /// scheduled one arrives when it is sent.
+    pub(super) fn take_arrived(&mut self) -> Vec<String> {
+        std::mem::take(&mut self.arrived)
+    }
+
     /// The server has the local row `key` as the message `id`.
     pub(super) fn confirm(&mut self, key: &str, id: &str) {
         self.sent.insert(id.to_owned(), key.to_owned());
@@ -72,6 +88,7 @@ impl AppearTracker {
         self.local.retain(|local| local != key);
         self.unmatched_sending.retain(|sending| sending != key);
         self.released_credits.retain(|credit| credit.key != key);
+        self.scheduled.remove(key);
         self.claimed.remove(key);
         if let Some(flight) = self.entering.remove(key).and_then(|row| row.flight) {
             flight.end();
@@ -103,6 +120,7 @@ impl AppearTracker {
             self.sent.clear();
             self.entering.clear();
             self.launch = None;
+            self.scheduled.clear();
             self.room.borrow_mut().clear();
         }
         self.was_live = live;
@@ -110,6 +128,8 @@ impl AppearTracker {
             self.unmatched_sending.retain(|sending| sending != row.key);
             self.claimed.remove(row.key);
         }
+        let waiting = rows.iter().filter(|row| row.origin == Origin::Scheduled);
+        self.scheduled.extend(waiting.map(|row| row.key.to_owned()));
         self.release_departed(rows, now);
         let handed = self.hand_over(rows);
         if animate {
@@ -195,6 +215,12 @@ impl AppearTracker {
             self.claimed.insert(key.to_owned(), copy.to_owned());
         }
         self.room.borrow_mut().rename(key, copy);
+        if self.scheduled.remove(key) && self.seen.insert(copy.to_owned()) {
+            self.arrived.push(copy.to_owned());
+        }
+        if self.seen.contains(key) {
+            self.seen.insert(copy.to_owned());
+        }
         if let Some(appearing) = appearing {
             self.entering.insert(copy.to_owned(), appearing);
         }
@@ -205,6 +231,7 @@ impl AppearTracker {
             .iter()
             .rposition(|row| row.origin == Origin::Server && self.known.contains(row.key));
         let first_new = newest_known_server.map_or(0, |index| index + 1);
+        let pace = self.room.borrow().pace();
         for row in &rows[first_new..] {
             if self.known.contains(row.key) || handed.contains(row.key) {
                 continue;
@@ -238,8 +265,12 @@ impl AppearTracker {
                 kind,
                 since: now,
                 flight,
+                pace,
             };
             self.entering.insert(row.key.to_owned(), appearing);
+            if row.origin != Origin::Scheduled && self.seen.insert(row.key.to_owned()) {
+                self.arrived.push(row.key.to_owned());
+            }
         }
     }
 
@@ -269,7 +300,7 @@ impl AppearTracker {
 fn running(appearing: &Appearing, now: Instant) -> bool {
     match &appearing.flight {
         Some(flight) => flight.airborne(now),
-        None => now.duration_since(appearing.since) < appearing.kind.duration() + SETTLE_MARGIN,
+        None => now.duration_since(appearing.since) < appearing.duration() + SETTLE_MARGIN,
     }
 }
 
@@ -337,6 +368,29 @@ mod tests {
         let mut tracker = AppearTracker::default();
         tracker.apply("chat", true, false, rows, now);
         tracker
+    }
+
+    #[test]
+    fn a_scheduled_message_arrives_once_when_it_is_sent() {
+        let now = Instant::now();
+        let waiting = |key| Candidate {
+            origin: Origin::Scheduled,
+            ..sending(key)
+        };
+        let mut tracker = opened(&[server("a", false)], now);
+        tracker.apply(
+            "chat",
+            true,
+            false,
+            &[server("a", false), waiting("s")],
+            now,
+        );
+        assert!(tracker.take_arrived().is_empty());
+        let sent = [server("a", false), server("copy", true)];
+        tracker.apply("chat", true, false, &sent, now);
+        assert_eq!(tracker.take_arrived(), ["copy"]);
+        tracker.apply("chat", true, false, &sent, now);
+        assert!(tracker.take_arrived().is_empty());
     }
 
     #[test]
@@ -781,6 +835,48 @@ mod tests {
             keys(&tracker, now),
             vec![("c".to_owned(), AppearKind::Incoming)]
         );
+    }
+
+    #[test]
+    fn a_message_arrives_once_under_all_its_keys() {
+        let now = Instant::now();
+        let mut tracker = opened(&[server("a", false)], now);
+        assert!(tracker.take_arrived().is_empty());
+        tracker.apply(
+            "chat",
+            true,
+            false,
+            &[server("a", false), sending("local-1")],
+            now,
+        );
+        assert_eq!(tracker.take_arrived(), ["local-1"]);
+        tracker.confirm("local-1", "m1");
+        for rows in [
+            vec![server("a", false), server("m1", true)],
+            vec![server("a", false)],
+            vec![server("a", false), server("m1", true)],
+        ] {
+            tracker.apply("chat", true, false, &rows, now);
+        }
+        assert!(tracker.take_arrived().is_empty());
+    }
+
+    #[test]
+    fn a_slow_message_is_still_arriving_after_the_normal_one_has_landed() {
+        let now = Instant::now();
+        let later = now + Duration::from_millis(500);
+        for (pace, arriving) in [(1., false), (1.5, true)] {
+            let mut tracker = opened(&[server("a", false)], now);
+            tracker.set_pace(pace);
+            tracker.apply(
+                "chat",
+                true,
+                false,
+                &[server("a", false), server("b", false)],
+                now,
+            );
+            assert_eq!(!tracker.entering(later).is_empty(), arriving);
+        }
     }
 
     #[test]

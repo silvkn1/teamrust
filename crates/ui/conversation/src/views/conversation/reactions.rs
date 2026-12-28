@@ -123,6 +123,12 @@ impl ConversationView {
             select_tab,
             close,
             popover,
+            bursts: self
+                .bursts
+                .iter()
+                .filter(|(message_id, _)| message_id == key)
+                .map(|(_, burst)| burst.clone())
+                .collect(),
         }
     }
     pub(super) fn toggle_reaction(
@@ -220,6 +226,7 @@ impl ConversationView {
             let _ = store.upsert_messages(std::slice::from_ref(&record));
             if added {
                 self.record_reaction_use(glyph, cx);
+                self.burst(message_id, glyph, cx);
             }
             self.rebuild(false, cx);
             return ReactionAttempt::Acted;
@@ -238,6 +245,9 @@ impl ConversationView {
             emoticons::without_tone(pending) != emoticons::without_tone(&wanted)
         });
         entries.push((wanted.clone(), added));
+        if added {
+            self.burst(message_id, glyph, cx);
+        }
         self.rebuild(false, cx);
         let (message_id, glyph) = (message_id.to_owned(), glyph.to_owned());
         let reaction_type = api_reaction(&wanted);
@@ -357,6 +367,15 @@ impl ConversationView {
                 cx,
             );
         }
+    }
+    fn burst(&mut self, message_id: &str, glyph: &str, cx: &App) {
+        if cx.reduce_motion() {
+            return;
+        }
+        let now = Instant::now();
+        self.bursts.retain(|(_, burst)| burst.running(now));
+        let burst = Burst::new(glyph, now, effects::pace(cx));
+        self.bursts.push((message_id.to_owned(), burst));
     }
     pub(super) fn record_reaction_use(&mut self, glyph: &str, cx: &mut Context<Self>) {
         let store = self.app.read(cx).store.clone();

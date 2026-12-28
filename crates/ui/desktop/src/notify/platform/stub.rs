@@ -18,6 +18,8 @@ pub fn native_handle(_window: &Window) -> Option<NativeHandle> {
     None
 }
 
+pub fn set_previews_hidden(_handle: NativeHandle, _hidden: bool) {}
+
 pub fn prepare_toast_window(_handle: NativeHandle) {}
 
 pub fn set_activatable(_handle: NativeHandle, _activatable: bool) {}

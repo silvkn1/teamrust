@@ -196,6 +196,9 @@ impl ConversationView {
             .read(cx)
             .store
             .upsert_messages(std::slice::from_ref(&record));
+        self.app.update(cx, |state, cx| {
+            state.refresh_reminder_text(&record.conversation_id, cx)
+        });
         self.rebuild(false, cx);
     }
 

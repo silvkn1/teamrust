@@ -1,5 +1,6 @@
 mod about;
 mod account;
+mod app_lock_form;
 mod appearance;
 mod caldav_form;
 mod calendar;
@@ -13,6 +14,7 @@ mod help;
 mod mcp;
 mod nav;
 mod notifications;
+mod quick_replies_form;
 mod regional;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod sign_in_browser_form;

@@ -1,3 +1,4 @@
+use app_ui_kit::privacy;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{h_flex, tooltip::Tooltip};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -133,17 +134,18 @@ pub fn render_pin_banner(data: PinBannerData, actions: PinBannerActions) -> AnyE
                     .child(author),
             )
         })
-        .child(
+        .child(privacy::zone(
+            "privacy-pin",
             div()
                 .flex_1()
                 .min_w_0()
                 .truncate()
                 .text_size(theme::text_label())
                 .text_color(theme::text_soft())
-                .child(emoji_text(
+                .child(privacy::cover(emoji_text(
                     preview.unwrap_or_else(|| tr("conversation.pin.fallback")),
-                )),
-        )
+                ))),
+        ))
         .when(total > 1, |banner| {
             banner
                 .child(

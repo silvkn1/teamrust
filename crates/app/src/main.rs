@@ -43,7 +43,7 @@ use app_ui_kit::render;
 use app_ui_kit::{appearance, theme, window_corners, zoom};
 use app_viewers::{mermaid, video_player};
 use app_widgets::{
-    active_appearance, active_locale, i18n, keyboard_layout, main_window, nav_history,
+    active_appearance, active_locale, effects, i18n, keyboard_layout, main_window, nav_history,
 };
 #[cfg(windows)]
 use state::webview_sign_in;
@@ -295,7 +295,11 @@ fn main() {
         {
             return;
         }
+        let signing_out = sign_out::pending(&account);
         sign_out_notice = sign_out::finish_pending(&account);
+        if signing_out {
+            sign_out::forget_pin(&account);
+        }
         // A browser of its own cannot sign in with the email the change is for.
         if sign_out_notice.is_none() && arguments.endpoint.is_none() {
             sign_out_notice = sign_out::finish_account_change(&account);
@@ -407,6 +411,29 @@ fn main() {
             theme::load_fonts(cx);
             active_appearance::install(&store, cx);
             active_appearance::watch_theme_files(cx);
+            effects::install(&store, cx);
+            // Before the first window: the cover is part of every window's root.
+            // The demo never reads the real PIN, whatever database it runs on.
+            let demo_lock = mode.demo;
+            let vault: Arc<dyn ::store::app_lock::PinVault> = if demo_lock {
+                Arc::new(::store::app_lock::MemoryVault::default())
+            } else {
+                Arc::new(sign_out::lock_vault(::store::account::process()))
+            };
+            // Task dialogs are windows of their own, which the cover does not reach.
+            #[cfg(windows)]
+            cx.observe_global::<app_base::cover::Cover>(|cx| {
+                webview::set_covered(app_base::cover::is_locked(cx));
+            })
+            .detach();
+            app_widgets::privacy::install(store.clone(), cx);
+            app_widgets::app_lock::install(
+                store.clone(),
+                vault,
+                demo_lock,
+                sign_out::sign_out_now,
+                cx,
+            );
             #[cfg(target_os = "linux")]
             if !mode.demo {
                 active_appearance::show_app_icon_on_desktop(cx);

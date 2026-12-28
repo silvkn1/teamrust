@@ -327,6 +327,8 @@ pub struct AppState {
     pub(crate) draft_sync_timer: Option<Task<()>>,
     pub(crate) drafts_changed_in_teams: bool,
     pub saved: SavedSet,
+    /// The open "remind me later" reminders, the next due first.
+    pub message_reminders: Vec<store::Reminder>,
     pub downloads: app_base::downloads::Downloads,
     pub downloads_open: bool,
     pub(crate) downloads_open_in_title: bool,
@@ -567,6 +569,7 @@ impl AppState {
         let weekly_pause = crate::notify::pause::WeeklyPause::load(&store);
         let chat_settings = teams_core::stored_chat_settings(&store);
         let markdown_mode = crate::chat_settings_actions::stored_markdown_mode(&store);
+        let message_reminders = crate::message_reminders::open_reminders(&store);
         let actions_on_right_click =
             crate::chat_settings_actions::stored_actions_on_right_click(&store);
         let channel_post_order = crate::chat_settings_actions::stored_channel_post_order(&store);
@@ -666,6 +669,7 @@ impl AppState {
             draft_sync_timer: None,
             drafts_changed_in_teams: false,
             saved: SavedSet::default(),
+            message_reminders,
             downloads: Default::default(),
             downloads_history_loaded: false,
             downloads_open: false,
@@ -2928,6 +2932,7 @@ impl AppState {
             ) => {
                 self.clear_typists_who_sent(&conversation_id, cx);
                 self.refresh_language_stamps(&conversation_id, cx);
+                self.refresh_reminder_text(&conversation_id, cx);
                 cx.emit(AppEvent::Messages(conversation_id));
             }
             BackendEvent::Core(CoreEvent::MessagesStoredLate {

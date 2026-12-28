@@ -6,6 +6,7 @@ use gpui_kit::*;
 use super::center::NotificationCenter;
 use super::layout::{PREVIEW_MAX_LINES, PREVIEW_SIZE};
 use super::stack::{AgentToast, AgentToastKind};
+use super::text::agent_body;
 use crate::i18n::tr;
 use crate::theme;
 use crate::views::widgets::{icon, symbol};
@@ -43,7 +44,9 @@ pub(super) fn agent_toast_content(
     id: u64,
     agent: &AgentToast,
     hovered: bool,
+    preview_on: bool,
 ) -> Div {
+    let body = agent_body(&agent.body, preview_on);
     let (open_chat_center, follow_up_center, close_center) =
         (center.clone(), center.clone(), center.clone());
     let follow_up_label = match agent.kind {
@@ -122,7 +125,7 @@ pub(super) fn agent_toast_content(
                 .text_color(theme::text_soft())
                 .line_clamp(PREVIEW_MAX_LINES)
                 .text_ellipsis()
-                .child(agent.body.clone()),
+                .child(body),
         )
         .child(
             h_flex()

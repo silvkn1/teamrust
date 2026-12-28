@@ -1,6 +1,7 @@
 use std::collections::HashSet;
 use std::rc::Rc;
 
+use app_base::schedule_time::RemindChoice;
 use gpui_kit::assets::IconName;
 use gpui_kit::base::GlobalState;
 use gpui_kit::component::{
@@ -35,6 +36,7 @@ const ADD_REACTION_EXTRA_WIDTH: f32 = 8.;
 
 pub type Action = Rc<dyn Fn(&mut Window, &mut App)>;
 pub type OpenChange = Rc<dyn Fn(bool, &mut Window, &mut App)>;
+pub type RemindAction = Rc<dyn Fn(RemindChoice, &mut Window, &mut App)>;
 
 #[derive(Clone)]
 pub struct DelegateEntry {
@@ -56,6 +58,7 @@ pub struct MessageMenu {
     pub share_to_outlook: Option<Action>,
     pub save: Option<Action>,
     pub saved: bool,
+    pub remind: Option<RemindAction>,
     pub toggle_pinned: Option<Action>,
     pub pinned: bool,
     pub toggle_follow: Option<Action>,
@@ -223,6 +226,7 @@ pub struct MenuActions {
     translate_label: SharedString,
     save: Option<Action>,
     saved: bool,
+    remind: Option<RemindAction>,
     toggle_pinned: Option<Action>,
     pinned: bool,
     toggle_follow: Option<Action>,
@@ -248,6 +252,7 @@ impl MenuActions {
             translate_label: menu.translate_label.clone(),
             save: menu.save.clone(),
             saved: menu.saved,
+            remind: menu.remind.clone(),
             toggle_pinned: menu.toggle_pinned.clone(),
             pinned: menu.pinned,
             toggle_follow: menu.toggle_follow.clone(),
@@ -358,6 +363,24 @@ impl MenuActions {
             } else {
                 item(tr("message_menu.save"), IconName::Bookmark, save)
             });
+        }
+        if let Some(remind) = self.remind.clone() {
+            popup = popup.submenu_with_icon(
+                Some(IconName::Clock.into()),
+                tr("message_menu.remind"),
+                window,
+                cx,
+                move |mut submenu, _, _| {
+                    for choice in RemindChoice::ALL {
+                        let remind = remind.clone();
+                        submenu = submenu.item(
+                            PopupMenuItem::new(choice.label())
+                                .on_click(move |_, window, cx| remind(choice, window, cx)),
+                        );
+                    }
+                    submenu
+                },
+            );
         }
         if let Some(toggle_pinned) = self.toggle_pinned.clone() {
             popup = popup.item(if self.pinned {

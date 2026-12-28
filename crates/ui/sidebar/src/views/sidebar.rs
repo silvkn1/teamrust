@@ -1,6 +1,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::{HashMap, HashSet};
 
+use app_ui_kit::privacy;
 use chrono::{Local, Utc};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -572,7 +573,9 @@ fn local_preview_row(preview: &LocalPreview, color: Hsla) -> Div {
                     .text_color(theme::accent_text())
                     .child(tr("sidebar.draft_prefix")),
             )
-            .child(div().truncate().child(emoji_text(text.clone()))),
+            .child(privacy::cover(
+                div().truncate().child(emoji_text(text.clone())),
+            )),
         LocalPreview::NotSent => row.child(
             div()
                 .flex_none()
@@ -1450,7 +1453,7 @@ impl SidebarView {
                         .text_size(theme::text_small())
                         .when(italic, |preview| preview.italic())
                         .text_color(preview_color)
-                        .child(div().truncate().child(emoji_text(text)))
+                        .child(privacy::cover(div().truncate().child(emoji_text(text))))
                 }),
             };
             v_flex()
@@ -1508,7 +1511,7 @@ impl SidebarView {
                         chat_menu(popup, window, cx, &menu_context, &more_target)
                     }),
             );
-        h_flex()
+        let row = h_flex()
             .id(SharedString::from(format!("chat-{}", item.id)))
             .debug_selector(|| chat_row_selector(&item.id))
             .group(row_group)
@@ -1546,7 +1549,8 @@ impl SidebarView {
             .context_menu(move |popup, window, cx| {
                 let menu_context = MenuContext::new(&context_state, cx);
                 chat_menu(popup, window, cx, &menu_context, &target)
-            })
+            });
+        privacy::zone(SharedString::from(format!("privacy-chat-{}", item.id)), row)
             .into_any_element()
     }
 

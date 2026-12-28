@@ -1,3 +1,4 @@
+use app_ui_kit::privacy;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -106,7 +107,7 @@ fn message_content(
         content = content.child(forwarded_header());
     }
     if has_text(row) {
-        content = content.child(
+        content = content.child(privacy::cover(
             v_flex()
                 .gap(px(6.))
                 .text_size(px(BODY_SIZE))
@@ -123,43 +124,50 @@ fn message_content(
                     actions.open_image.as_ref(),
                     cx,
                 )),
-        );
+        ));
     }
-    content = content.children(attachments_view(
-        &row.blocks,
-        &row.images,
-        &row.local_images,
-        &row.sent_previews,
-        &row.files,
-        &format!("message-{index}"),
-        directory,
-        actions.files.as_ref(),
-        actions.open_image.as_ref(),
-    ));
+    content = content.children(
+        attachments_view(
+            &row.blocks,
+            &row.images,
+            &row.local_images,
+            &row.sent_previews,
+            &row.files,
+            &format!("message-{index}"),
+            directory,
+            actions.files.as_ref(),
+            actions.open_image.as_ref(),
+        )
+        .map(privacy::cover),
+    );
     content = content.children(
         row.meeting_link
             .clone()
-            .map(|url| meeting_join_chip(format!("message-{index}-join"), url)),
+            .map(|url| privacy::cover(meeting_join_chip(format!("message-{index}-join"), url))),
     );
     content = content.children(row.link_preview.as_ref().map(|preview| {
-        link_preview_card(
+        privacy::cover(link_preview_card(
             preview,
             format!("message-{index}-link"),
             directory,
             false,
             None,
-        )
+        ))
     }));
-    content = content.children(cards_view(
-        &row.adaptive_cards,
-        &row.conversation_id,
-        &row.key,
-        actions
-            .open_image
-            .as_ref()
-            .and_then(|actions| actions.share.clone()),
-        cx,
-    ));
+    content = content.children(
+        cards_view(
+            &row.adaptive_cards,
+            &row.conversation_id,
+            &row.key,
+            actions
+                .open_image
+                .as_ref()
+                .and_then(|actions| actions.share.clone()),
+            cx,
+        )
+        .into_iter()
+        .map(privacy::cover),
+    );
     if !row.reactions.is_empty() {
         content = content.child(
             h_flex()
@@ -301,7 +309,7 @@ fn message_block(
                 .text_size(px(SUBJECT_SIZE))
                 .font_weight(FontWeight::BOLD)
                 .text_color(theme::text())
-                .child(subject)
+                .child(privacy::cover(SharedString::from(subject)))
         });
     let banner = row
         .banner
@@ -365,6 +373,10 @@ fn message_block(
                     .child(details),
             ),
     };
+    let layout = privacy::zone(
+        ElementId::Name(format!("privacy-{}", row.key).into()),
+        layout,
+    );
     div()
         .id(ElementId::Name(format!("post-message-{index}").into()))
         .relative()

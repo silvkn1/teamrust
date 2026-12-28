@@ -6,10 +6,11 @@ use crate::active_appearance;
 use crate::active_locale;
 use crate::app_state::AppState;
 use crate::appearance::{FontChoice, ThemeChoice};
+use crate::effects::{self, AnimationSpeed};
 use crate::i18n::tr;
 use crate::theme::{self, Palette, Shade};
 use crate::views::settings_rows::{
-    Choice, ROW_INSET, caption, control_row, radio, select_with_width, titled,
+    Choice, ROW_INSET, caption, control_row, radio, select_with_width, titled, toggle_row,
 };
 use app_base::ui_locale::LocalePreference;
 
@@ -54,7 +55,7 @@ pub fn render(app: &Entity<AppState>, cx: &App) -> Div {
         let app = app.clone();
         tile(
             SharedString::from(format!("settings-color-scheme-{}", scheme.id)),
-            scheme.name,
+            scheme_label(scheme),
             scheme.id == current.color_scheme.id,
             scheme_preview(scheme.palette(scheme.effective_shade(chosen_shade))),
         )
@@ -141,6 +142,62 @@ pub fn render(app: &Entity<AppState>, cx: &App) -> Div {
             scheme_detail,
             scheme_tiles,
         ))
+        .child(caption(tr("settings.caption.motion")))
+        .child(speed_row(app, cx))
+        .child(celebration_row(app, cx))
+}
+
+fn speed_row(app: &Entity<AppState>, cx: &App) -> impl IntoElement {
+    let current = effects::current(cx).speed;
+    let choices = AnimationSpeed::ALL
+        .into_iter()
+        .map(|speed| {
+            let app = app.clone();
+            Choice::new(speed.label(), speed == current, move |cx| {
+                let store = app.read(cx).store.clone();
+                effects::set_speed(speed, &store, cx);
+            })
+        })
+        .collect();
+    control_row(
+        tr("settings.appearance.animation_speed"),
+        tr("settings.appearance.animation_speed_detail"),
+        select_with_width(
+            "settings-animation-speed",
+            current.label(),
+            THEME_SELECT_WIDTH,
+            false,
+            choices,
+        ),
+    )
+}
+
+fn celebration_row(app: &Entity<AppState>, cx: &App) -> Stateful<Div> {
+    let (app, on) = (app.clone(), effects::current(cx).celebration);
+    toggle_row(
+        "settings-celebration",
+        tr("settings.appearance.celebration"),
+        tr("settings.appearance.celebration_detail"),
+        theme::text_muted(),
+        on,
+    )
+    .on_click(move |_, _, cx| {
+        let store = app.read(cx).store.clone();
+        effects::set_celebration(!on, &store, cx);
+    })
+}
+
+/// A theme file brings its own name; the built-in colors are translated.
+fn scheme_label(scheme: &theme::ColorScheme) -> SharedString {
+    match scheme.id {
+        "purple" => tr("settings.appearance.color_purple").into(),
+        "blue" => tr("settings.appearance.color_blue").into(),
+        "green" => tr("settings.appearance.color_green").into(),
+        "rusty-teams" => tr("settings.appearance.color_orange").into(),
+        "pink" => tr("settings.appearance.color_pink").into(),
+        "teams" => tr("settings.appearance.color_indigo").into(),
+        _ => scheme.name.into(),
+    }
 }
 
 fn choice_group(
@@ -163,7 +220,7 @@ fn choice_group(
         )
 }
 
-fn tile(id: SharedString, label: &'static str, selected: bool, preview: Div) -> Stateful<Div> {
+fn tile(id: SharedString, label: SharedString, selected: bool, preview: Div) -> Stateful<Div> {
     v_flex()
         .id(id)
         .w(px(TILE_WIDTH))

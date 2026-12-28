@@ -9,6 +9,7 @@ pub mod file_badge;
 pub mod image_memory;
 pub mod layout;
 pub mod long_press;
+pub mod privacy;
 pub mod pulsing;
 pub mod reaction_proposal_pill;
 pub mod render;

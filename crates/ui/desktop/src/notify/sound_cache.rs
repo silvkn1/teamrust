@@ -12,6 +12,8 @@ use super::second_ringer::SecondRinger;
 pub const TEAMS_SOUND_BASE_URL: &str = chatsvc::teams_cdn::SOUND_BASE_URL;
 const SOUND_DIRECTORY: &str = "sounds";
 const PARTIAL_SUFFIX: &str = ".partial";
+/// Our own sound for a sent message, made by `scripts/make-send-sound.py`.
+const SENT_SOUND: &[u8] = include_bytes!("../../../../app/assets/sounds/send.mp3");
 
 pub fn cache_directory() -> Option<PathBuf> {
     store::account::process()
@@ -81,6 +83,10 @@ pub fn play(file_name: &'static str, cx: &App) {
         .detach();
 }
 
+pub fn play_sent() {
+    platform::play_mp3(SENT_SOUND.to_vec());
+}
+
 pub struct SoundHandle {
     stop: Arc<AtomicBool>,
 }
@@ -141,6 +147,22 @@ mod tests {
         assert!(is_mp3(&[0xFF, 0xFB, 0x90]));
         assert!(!is_mp3(b"<?xml version"));
         assert!(!is_mp3(&[]));
+    }
+
+    #[cfg(any(windows, target_os = "linux", target_os = "macos"))]
+    #[test]
+    fn the_sent_sound_decodes_and_is_short_and_quiet() {
+        use rodio::Source as _;
+
+        let decoder = rodio::Decoder::try_from(std::io::Cursor::new(SENT_SOUND)).unwrap();
+        let rate = decoder.sample_rate().get() * u32::from(decoder.channels().get());
+        let samples: Vec<f32> = decoder.collect();
+        let seconds = samples.len() as f32 / rate as f32;
+        let peak = samples
+            .iter()
+            .fold(0_f32, |peak, sample| peak.max(sample.abs()));
+        assert!(seconds > 0.05 && seconds < 0.2, "{seconds}");
+        assert!(peak > 0.02 && peak < 0.2, "{peak}");
     }
 
     #[test]

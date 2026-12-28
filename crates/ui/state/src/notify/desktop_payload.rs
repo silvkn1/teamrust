@@ -83,13 +83,9 @@ pub fn message_payload(
     labels: &MessageLabels,
 ) -> DesktopPayload {
     let text = describe(model, preview_on);
-    let body = if model.agent.is_some() {
-        if text.preview.is_empty() {
-            model
-                .agent
-                .as_ref()
-                .map(|agent| agent.body.clone())
-                .unwrap_or_default()
+    let body = if let Some(agent) = &model.agent {
+        if !preview_on || text.preview.is_empty() {
+            super::text::agent_body(&agent.body, preview_on)
         } else {
             text.preview.clone()
         }
@@ -292,6 +288,7 @@ mod tests {
             fade: Fade::shown(Instant::now()),
             agent: None,
             status_change: false,
+            reminder: false,
             urgent,
             org: None,
             source: None,

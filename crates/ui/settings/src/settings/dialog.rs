@@ -6,12 +6,14 @@ use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
 
+use super::app_lock_form::AppLockForm;
 use super::caldav_form::{CalDavForm, IcsForm};
 use super::devices::DevicesView;
 use super::google_client_form::GoogleClientForm;
 use super::help::HelpView;
 use super::mcp::McpView;
 use super::nav::{NavLayout, NavSearch, first_match, label, matches, render_nav};
+use super::quick_replies_form::QuickRepliesForm;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 use super::sign_in_browser_form::SignInBrowserForm;
 use super::{about, appearance, calendar, calls, chats, general, notifications};
@@ -77,6 +79,8 @@ pub struct SettingsDialog {
     agents: Option<Entity<AgentsSettings>>,
     google_client: Option<Entity<GoogleClientForm>>,
     caldav: Option<Entity<CalDavForm>>,
+    quick_replies: Option<Entity<QuickRepliesForm>>,
+    app_lock: Option<Entity<AppLockForm>>,
     ics: Option<Entity<IcsForm>>,
     #[cfg(any(target_os = "linux", target_os = "macos"))]
     sign_in_browser: Option<Entity<SignInBrowserForm>>,
@@ -126,6 +130,8 @@ impl SettingsDialog {
             agents: None,
             google_client: None,
             caldav: None,
+            quick_replies: None,
+            app_lock: None,
             ics: None,
             #[cfg(any(target_os = "linux", target_os = "macos"))]
             sign_in_browser: None,
@@ -182,6 +188,13 @@ impl SettingsDialog {
                     self.sign_in_browser = Some(cx.new(|cx| SignInBrowserForm::new(window, cx)));
                 }
             }
+        }
+        if section == SettingsSection::General && self.app_lock.is_none() {
+            self.app_lock = AppLockForm::new(window, cx);
+        }
+        if section == SettingsSection::Chats && self.quick_replies.is_none() {
+            let app = self.app.clone();
+            self.quick_replies = Some(cx.new(|cx| QuickRepliesForm::new(app, window, cx)));
         }
         if section == SettingsSection::CalendarAccounts {
             if self.google_client.is_none() {
@@ -247,14 +260,18 @@ impl SettingsDialog {
                     .map(|form| form.clone().into_any_element());
                 #[cfg(not(any(target_os = "linux", target_os = "macos")))]
                 let sign_in_browser = None;
-                general::render(&self.center, &self.app, sign_in_browser, cx).into_any_element()
+                general::render(&self.center, &self.app, sign_in_browser, cx)
+                    .children(self.app_lock.clone())
+                    .into_any_element()
             }
             SettingsSection::Notifications => {
                 notifications::render(&self.center, &self.app, &self.calendar, cx)
                     .into_any_element()
             }
             SettingsSection::Appearance => appearance::render(&self.app, cx).into_any_element(),
-            SettingsSection::Chats => chats::render(&self.app, cx).into_any_element(),
+            SettingsSection::Chats => chats::render(&self.app, cx)
+                .children(self.quick_replies.clone())
+                .into_any_element(),
             SettingsSection::Calls => calls::render(&self.center, cx).into_any_element(),
             SettingsSection::Calendar => {
                 calendar::render_view(&self.calendar, cx).into_any_element()

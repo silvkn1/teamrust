@@ -343,6 +343,11 @@ pub fn shows_preview(settings: &Settings) -> bool {
     settings.account.show_preview
 }
 
+/// Privacy mode makes every toast one with a hidden preview.
+pub fn preview_shown(settings: &Settings, privacy_on: bool) -> bool {
+    shows_preview(settings) && !privacy_on
+}
+
 const SILENT: Decision = Decision {
     toast: false,
     sound: false,

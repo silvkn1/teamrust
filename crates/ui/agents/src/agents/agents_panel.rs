@@ -1,3 +1,4 @@
+use app_ui_kit::privacy;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::scroll::ScrollableElement as _;
 use gpui_kit::component::{h_flex, v_flex};
@@ -50,7 +51,7 @@ impl AgentsPanel {
         });
     }
 
-    fn row(&self, run: &AgentRun, cx: &mut Context<Self>) -> Stateful<Div> {
+    fn row(&self, run: &AgentRun, cx: &mut Context<Self>) -> privacy::Zone {
         let shown = run.clone();
         let status = match &run.state {
             RunState::Running => div().mt(px(2.)).child(spinner(STATUS_ICON)),
@@ -82,7 +83,8 @@ impl AgentsPanel {
                 .text_color(theme::accent_text())
                 .child(tr("agents.panel.show"))
         };
-        h_flex()
+        let zone = ("privacy-agent-run", run.id as usize);
+        let row = h_flex()
             .id(("agent-run-row", run.id as usize))
             .mx(px(6.))
             .px(px(10.))
@@ -110,11 +112,12 @@ impl AgentsPanel {
                             .truncate()
                             .text_size(theme::text_small())
                             .text_color(theme::text_muted())
-                            .child(run.shown_step()),
+                            .child(privacy::cover(SharedString::from(run.shown_step()))),
                     ),
             )
             .child(trailing.flex_none())
-            .on_click(cx.listener(move |this, _, _, cx| this.show(&shown, cx)))
+            .on_click(cx.listener(move |this, _, _, cx| this.show(&shown, cx)));
+        privacy::zone(zone, row)
     }
 }
 

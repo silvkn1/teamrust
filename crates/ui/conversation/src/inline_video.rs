@@ -56,6 +56,8 @@ struct Playing {
 pub struct InlineVideo {
     playing: Option<Playing>,
     frame: Rc<Cell<u64>>,
+    /// The app lock is watched since the first player.
+    watches_lock: bool,
 }
 
 impl Global for InlineVideo {}
@@ -64,6 +66,18 @@ pub fn play(key: SharedString, content_url: &str, window: &mut Window, cx: &mut 
     let Some(url) = player_url(content_url).filter(|_| available()) else {
         return false;
     };
+    // The player is a window of its own, above the cover.
+    if app_base::cover::is_locked(cx) {
+        return false;
+    }
+    if !std::mem::replace(&mut cx.default_global::<InlineVideo>().watches_lock, true) {
+        cx.observe_global::<app_base::cover::Cover>(|cx| {
+            if app_base::cover::is_locked(cx) {
+                stop(cx);
+            }
+        })
+        .detach();
+    }
     stop(cx);
     let Some((native, mut new_windows)) = Native::open(&url, window) else {
         return false;
@@ -94,9 +108,17 @@ pub fn stop(cx: &mut App) {
     }
 }
 
-/// Keeps the player on the slot while the slot is painted.
+fn is_playing(key: &SharedString, cx: &App) -> bool {
+    cx.try_global::<InlineVideo>()
+        .and_then(|state| state.playing.as_ref())
+        .is_some_and(|playing| playing.key == *key)
+}
+
+/// Keeps the player on the slot while the slot is painted. Privacy mode leaves the message
+/// of a running player uncovered: the player is a window of its own above any covering.
 pub fn slot(key: SharedString) -> impl IntoElement {
-    canvas(
+    let held = key.clone();
+    let slot = canvas(
         move |bounds, window, cx| {
             let Some(state) = cx.try_global::<InlineVideo>() else {
                 return;
@@ -117,7 +139,9 @@ pub fn slot(key: SharedString) -> impl IntoElement {
         |_, _, _, _| {},
     )
     .absolute()
-    .inset_0()
+    .inset_0();
+    // The wrapper takes no space of its own: the canvas is placed against the frame.
+    app_ui_kit::privacy::hold_open(slot, move |cx| is_playing(&held, cx))
 }
 
 /// Paints after the timeline: closes a player whose slot was not painted this frame.

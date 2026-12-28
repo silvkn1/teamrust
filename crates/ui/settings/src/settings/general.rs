@@ -60,6 +60,34 @@ fn startup_rows(center: &Entity<NotificationCenter>, cx: &App) -> [Stateful<Div>
     ]
 }
 
+/// Above the app lock, which covers the whole app.
+fn privacy_rows(app: &Entity<AppState>, cx: &App) -> [Stateful<Div>; 2] {
+    let on = app_ui_kit::privacy::is_on(cx);
+    let store = app.read(cx).store.clone();
+    let while_sharing = app_widgets::privacy::on_while_sharing(&store);
+    [
+        toggle_row(
+            "settings-privacy",
+            tr("settings.privacy.enable"),
+            tr("settings.privacy.enable_detail"),
+            theme::text_muted(),
+            on,
+        )
+        .on_click(move |_, _, cx| app_widgets::privacy::set_on(!on, cx)),
+        toggle_row(
+            "settings-privacy-on-share",
+            tr("settings.privacy.on_share"),
+            tr("settings.privacy.on_share_detail"),
+            theme::text_muted(),
+            while_sharing,
+        )
+        .on_click(move |_, window, _| {
+            app_widgets::privacy::set_on_while_sharing(&store, !while_sharing);
+            window.refresh();
+        }),
+    ]
+}
+
 pub fn render(
     center: &Entity<NotificationCenter>,
     app: &Entity<AppState>,
@@ -136,6 +164,8 @@ pub fn render(
                         }),
                 ))
         })
+        .child(caption(tr("settings.privacy.caption")))
+        .children(privacy_rows(app, cx))
 }
 
 fn spellcheck_rows(app: &Entity<AppState>, cx: &App) -> Vec<AnyElement> {

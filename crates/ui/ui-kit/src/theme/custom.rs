@@ -706,7 +706,7 @@ accent = "#404040"
 
         let shadow = source("teams", "Fake", ONE_DARK);
         install(vec![shadow]);
-        assert_eq!(super::super::scheme_by_id("teams").unwrap().name, "Teams");
+        assert_eq!(super::super::scheme_by_id("teams").unwrap().name, "Indigo");
         install(Vec::new());
     }
 }

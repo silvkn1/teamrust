@@ -1575,6 +1575,43 @@ fn seed_message_actions(state: &mut AppState) {
         })
         .collect();
     state.saved.replace(saved);
+    seed_replies_and_reminder(state);
+}
+
+/// Two quick replies for "/" and one reminder for the Saved panel.
+fn seed_replies_and_reminder(state: &mut AppState) {
+    use crate::quick_replies::{self, QuickReply};
+
+    if quick_replies::load(&state.store).is_empty() {
+        let replies = [
+            ("thanks", "Thank you, I will have a look."),
+            ("status", "Status update:\n- Done:\n- Next:"),
+        ]
+        .map(|(name, text)| QuickReply {
+            name: name.to_owned(),
+            text: text.to_owned(),
+        });
+        quick_replies::save(&state.store, &replies);
+    }
+    let id = SAVED_MESSAGES[0].to_owned();
+    let records = state
+        .store
+        .messages_by_id(RELEASE_CHAT, std::slice::from_ref(&id))
+        .unwrap_or_default();
+    if let Some(record) = records.get(id.as_str()) {
+        let _ = state.store.set_reminder(&store::Reminder {
+            conversation_id: record.conversation_id.clone(),
+            message_id: record.message_id.clone(),
+            due_at: app_base::schedule_time::remind_at(
+                app_base::schedule_time::RemindChoice::TomorrowMorning,
+                Local::now(),
+            )
+            .with_timezone(&Utc),
+            preview: crate::rows::reply_excerpt(record),
+            shown: false,
+        });
+    }
+    state.message_reminders = state.store.reminders().unwrap_or_default();
 }
 
 pub fn forwarded_message(

@@ -64,6 +64,7 @@ mod typing_bubble;
 use super::add_people_dialog::open_add_people;
 use super::attachments::FileActions;
 use super::avatar::{bot_tile, member_stack, person_avatar};
+use super::celebration::{Celebration, celebrates, fresh, written_text};
 use super::channel_tabs::ChannelPane;
 use super::composer::{Composer, ComposerEvent, Outgoing};
 use super::find_panel::{FIND_PANEL_WIDTH, FindPanel};
@@ -79,6 +80,7 @@ use super::pin_banner::{pin_banner_inset, pin_banner_overlay};
 use super::post_card::render_post;
 use super::profile_card::opens_profile_on_avatar;
 use super::proposal_card;
+use super::reaction_burst::Burst;
 use super::reaction_picker::{PickHandler, ReactionPicker};
 use super::scroll_edge::edge_divider;
 use super::send_flight::{room_frame, row_in_room};
@@ -96,6 +98,7 @@ use crate::channel_files::DownloadSource;
 use crate::chat_settings_actions::ChannelPostOrder;
 use crate::demo_library::DemoLibrary;
 use crate::downloads::{self, ClickAction, DownloadKey, Downloads, RevealTarget};
+use crate::effects;
 use crate::emoji;
 use crate::i18n::{tr, tr_with};
 use crate::image_view_gallery::{
@@ -421,6 +424,9 @@ pub struct ConversationView {
     right_press: RightPress,
     receipt_fade: receipt_fade::ReceiptFade,
     appear_tracker: appear_tracker::AppearTracker,
+    celebration: Option<Celebration>,
+    /// Message id and burst of the reactions the user just added.
+    bursts: Vec<(String, Burst)>,
     find_panel: Option<Entity<FindPanel>>,
     find_subscription: Option<Subscription>,
     group_name: GroupNameSlot,
@@ -986,6 +992,12 @@ impl ConversationView {
             cx.subscribe_in(&subject, window, Self::on_subject_event),
             cx.subscribe_in(&recap_search, window, Self::on_recap_search_event),
             cx.observe_window_activation(window, Self::on_window_activation),
+            // Nothing is marked read under the app lock: the open chat is after the unlock.
+            cx.observe_global::<app_base::cover::Cover>(|this, cx| {
+                if !app_base::cover::is_locked(cx) {
+                    this.mark_read(ReadTrigger::Activation, cx);
+                }
+            }),
             cx.on_app_quit(|this, cx| {
                 if !this.covered || this.composer.read(cx).has_unsaved_draft() {
                     this.composer
@@ -1125,6 +1137,8 @@ impl ConversationView {
             right_press: RightPress::default(),
             receipt_fade: receipt_fade::ReceiptFade::default(),
             appear_tracker: appear_tracker::AppearTracker::default(),
+            celebration: None,
+            bursts: Vec::new(),
             find_panel: None,
             find_subscription: None,
             group_name: GroupNameSlot::default(),
@@ -1388,6 +1402,33 @@ impl ConversationView {
                 self.restore_new_post(subject.clone(), window, cx)
             }
         }
+    }
+
+    /// Drops confetti when a message that just arrived live has a celebration word.
+    fn celebrate(&mut self, conversation_id: &str, rows: &[Row], cx: &App) {
+        let arrived = self.appear_tracker.take_arrived();
+        if arrived.is_empty() || !effects::current(cx).celebration || cx.reduce_motion() {
+            return;
+        }
+        let now = Utc::now();
+        let celebrating = rows.iter().any(|row| {
+            matches!(row, Row::Message(message) if !message.deleted
+                && arrived.contains(&message.key)
+                && fresh(message.created_at, now)
+                && celebrates(&written_text(message)))
+        });
+        if celebrating {
+            let pace = effects::pace(cx);
+            self.celebration = Some(Celebration::new(conversation_id, Instant::now(), pace));
+        }
+    }
+
+    /// The confetti of the conversation on screen, while it falls.
+    fn running_celebration(&self) -> Option<&Celebration> {
+        let shown = self.conversation_id()?;
+        self.celebration.as_ref().filter(|celebration| {
+            celebration.conversation_id == shown && celebration.running(Instant::now())
+        })
     }
 
     /// Moves the typing bubble on to this frame.
@@ -1868,6 +1909,16 @@ impl ConversationView {
                 .ok();
             }) as Action
         });
+        let remind = {
+            let (view, key) = (view.clone(), key.to_owned());
+            Rc::new(move |choice, _: &mut Window, cx: &mut App| {
+                view.update(cx, |this, cx| {
+                    this.set_pinned(&key, false, cx);
+                    this.remind_later(&key, choice, cx)
+                })
+                .ok();
+            })
+        };
         let chat_id = self.chat_id();
         let state = self.app.read(cx);
         let saved = self
@@ -1903,6 +1954,7 @@ impl ConversationView {
             share_to_outlook: Some(action(|this, key, _, cx| this.share_to_outlook(key, cx))),
             save: Some(action(|this, key, _, cx| this.toggle_saved(key, cx))),
             saved,
+            remind: Some(remind),
             toggle_pinned: pinnable
                 .then(|| action(|this, key, window, cx| this.toggle_pinned(key, window, cx))),
             pinned,
@@ -2440,7 +2492,8 @@ impl Render for ConversationView {
                                 .right_0(),
                         )
                     })
-                    .children(pin_banner.map(|banner| pin_banner_overlay(runway(banner, comfy)))),
+                    .children(pin_banner.map(|banner| pin_banner_overlay(runway(banner, comfy))))
+                    .children(self.running_celebration().map(Celebration::confetti)),
             )
             .children(
                 self.render_draft_error(cx)
@@ -2798,7 +2851,7 @@ mod tests {
 
     use gpui_kit::test::TestWindowExt as _;
     use gpui_kit::{AppContext as _, TestAppContext, WindowOptions};
-    use store::Store;
+    use store::{MessageRecord, Store};
     use teams_core::{FileCard, FileKind};
 
     use super::{CallChat, ConversationView};
@@ -3645,6 +3698,82 @@ mod tests {
             assert!(view.notice.is_some());
             assert!(view.current.as_ref().unwrap().older_retry_at.is_some());
         });
+    }
+
+    #[gpui_kit::test]
+    fn confetti_falls_for_a_live_greeting_only_and_a_burst_only_for_an_added_reaction(
+        cx: &mut TestAppContext,
+    ) {
+        cx.update(gpui_kit::init);
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        crate::demo::seed(&store);
+        let chat = crate::demo::first_selection();
+        let chat_id = chat.conversation_id().to_owned();
+        let latest = store.messages(&chat_id, None, 1).unwrap().remove(0);
+        let greeting = |id: &str, seconds: i64| MessageRecord {
+            message_id: id.to_owned(),
+            body_html: "<p>Selamat ulang tahun!</p>".to_owned(),
+            created_at: latest.created_at + chrono::Duration::seconds(seconds),
+            reactions_json: "[]".to_owned(),
+            ..latest.clone()
+        };
+        store.upsert_messages(&[greeting("loaded", 1)]).unwrap();
+        let (window, view) = cx.update(|cx| {
+            let app = cx.new(|_| {
+                let mode = Mode {
+                    demo: true,
+                    ..Default::default()
+                };
+                let mut state = AppState::new(store.clone(), mode);
+                state.selection = Some(chat);
+                state
+            });
+            gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                cx.new(|cx| ConversationView::new(app, window, cx))
+            })
+            .unwrap()
+        });
+        cx.run_until_parked();
+        // Paints the rows with their effects, which must not panic.
+        let draw = |cx: &mut TestAppContext| {
+            cx.update_window(window, |_, window, cx| window.render_frame(cx))
+                .unwrap();
+        };
+        let rebuild = |cx: &mut TestAppContext| {
+            view.update(cx, |view, cx| view.rebuild(false, cx));
+            cx.run_until_parked();
+        };
+        let celebrating =
+            |cx: &mut TestAppContext| view.update(cx, |view, _| view.celebration.take().is_some());
+        assert!(!celebrating(cx), "loaded history");
+
+        let old = chrono::Utc::now() - chrono::Duration::minutes(10);
+        let late = MessageRecord {
+            created_at: old.min(latest.created_at + chrono::Duration::seconds(2)),
+            ..greeting("late", 2)
+        };
+        store.upsert_messages(&[late]).unwrap();
+        rebuild(cx);
+        assert!(!celebrating(cx), "an old message that came late");
+        let live = MessageRecord {
+            created_at: chrono::Utc::now().max(latest.created_at + chrono::Duration::seconds(3)),
+            ..greeting("live", 3)
+        };
+        store.upsert_messages(&[live]).unwrap();
+        rebuild(cx);
+        draw(cx);
+        assert!(celebrating(cx), "a live greeting");
+        rebuild(cx);
+        assert!(!celebrating(cx), "the same message again");
+
+        let bursts = |cx: &mut TestAppContext| view.update(cx, |view, _| view.bursts.len());
+        assert_eq!(bursts(cx), 0);
+        view.update(cx, |view, cx| view.toggle_reaction("live", "like", cx));
+        assert_eq!(bursts(cx), 1);
+        cx.run_until_parked();
+        draw(cx);
+        view.update(cx, |view, cx| view.toggle_reaction("live", "like", cx));
+        assert_eq!(bursts(cx), 1, "removing it");
     }
 
     #[gpui_kit::test]

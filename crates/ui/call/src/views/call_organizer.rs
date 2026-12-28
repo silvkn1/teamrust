@@ -1,6 +1,7 @@
 use std::sync::Arc;
 use std::time::Instant;
 
+use app_ui_kit::privacy;
 use calling::{CaptionState, HoldState, MeetingRole, Modality, VideoKey};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::button::{Button, ButtonVariants as _};
@@ -736,10 +737,10 @@ pub fn captions_overlay(model: &CallModel, now: Instant) -> Option<AnyElement> {
                     .bg(hsla(0., 0., 0., CAPTION_BACKGROUND))
                     .text_color(theme::white())
                     .text_size(px(model.view.caption_size.text_size()))
-                    .children(lines.into_iter().map(|line| {
+                    .children(lines.into_iter().enumerate().map(|(index, line)| {
                         let age = now.saturating_duration_since(line.at).as_secs_f32();
                         let fade = ((shown - age) / CAPTION_FADE_SECONDS).clamp(0., 1.);
-                        h_flex()
+                        let row = h_flex()
                             .opacity(fade)
                             .gap(px(8.))
                             .items_start()
@@ -749,7 +750,13 @@ pub fn captions_overlay(model: &CallModel, now: Instant) -> Option<AnyElement> {
                                     .font_weight(FontWeight::BOLD)
                                     .child(format!("{}:", line.speaker)),
                             )
-                            .child(div().flex_1().min_w_0().child(line.text.clone()))
+                            .child(
+                                div()
+                                    .flex_1()
+                                    .min_w_0()
+                                    .child(privacy::cover(SharedString::from(line.text.clone()))),
+                            );
+                        privacy::zone(("privacy-caption", index), row)
                     })),
             )
             .into_any_element(),

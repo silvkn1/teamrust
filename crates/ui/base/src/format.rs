@@ -39,9 +39,9 @@ const SUNDAY_FIRST_LOCALES: [&str; 13] = [
 /// Arabic regions that start on Monday instead of Saturday.
 const ARABIC_MONDAY_LOCALES: [&str; 2] = ["ar-ma", "ar-tn"];
 /// Languages that write a decimal comma (CLDR), except the locales below.
-const DECIMAL_COMMA_LANGUAGES: [&str; 17] = [
+const DECIMAL_COMMA_LANGUAGES: [&str; 18] = [
     "de", "fr", "it", "es", "pt", "nl", "sv", "da", "nb", "no", "fi", "pl", "cs", "sk", "ru", "tr",
-    "uk",
+    "uk", "id",
 ];
 const DECIMAL_POINT_LOCALES: [&str; 4] = ["de-ch", "de-li", "it-ch", "es-mx"];
 const TWELVE_HOUR_CLOCK: &str = "%-I:%M %p";

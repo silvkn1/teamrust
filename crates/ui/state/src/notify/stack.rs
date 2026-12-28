@@ -198,6 +198,8 @@ pub struct ToastModel {
     pub agent: Option<AgentToast>,
     pub status_change: bool,
     pub urgent: bool,
+    /// A "remind me later" that came due; its title is the chat.
+    pub reminder: bool,
     /// Set for a message of an org the window does not show; clicking switches to that org.
     pub org: Option<app_base::orgs::Org>,
     /// The loaded org whose state the message came from, when the window does not show it.
@@ -311,6 +313,7 @@ impl ToastStack {
             fade: Fade::new(0., 1., now, FADE_IN, Curve::Linear),
             agent: None,
             status_change: false,
+            reminder: false,
             urgent: incoming.is_urgent(),
             org: None,
             source: None,
@@ -352,11 +355,31 @@ impl ToastStack {
             fade: Fade::new(0., 1., now, FADE_IN, Curve::Linear),
             agent: Some(agent),
             status_change: false,
+            reminder: false,
             urgent: false,
             org: None,
             source: None,
         });
         self.next_id
+    }
+
+    /// Like a status change it has no buttons and takes no new messages; a click opens the message.
+    pub fn push_reminder(
+        &mut self,
+        chat_title: &str,
+        preview: &str,
+        conversation_id: &str,
+        message_id: &str,
+        now: Instant,
+    ) -> u64 {
+        let id = self.push_status_change("", chat_title, preview, conversation_id, now);
+        if let Some(toast) = self.get_mut(id) {
+            toast.message_id = message_id.to_owned();
+            toast.sender_id = None;
+            toast.reminder = true;
+            toast.timer = ToastTimer::new(now, true);
+        }
+        id
     }
 
     pub fn push_status_change(
@@ -390,6 +413,7 @@ impl ToastStack {
             fade: Fade::new(0., 1., now, FADE_IN, Curve::Linear),
             agent: None,
             status_change: true,
+            reminder: false,
             urgent: false,
             org: None,
             source: None,
@@ -430,6 +454,7 @@ impl ToastStack {
             fade: Fade::new(0., 1., now, FADE_IN, Curve::Linear),
             agent: None,
             status_change: false,
+            reminder: false,
             urgent: false,
             org: Some(message.org.clone()),
             source: None,
@@ -451,8 +476,10 @@ impl ToastStack {
     }
 
     pub fn remove_conversation(&mut self, conversation_id: &str) -> Vec<u64> {
-        let matches =
-            |toast: &ToastModel| toast.agent.is_none() && toast.conversation_id == conversation_id;
+        // A reminder was asked for: reading its chat does not take it away.
+        let matches = |toast: &ToastModel| {
+            toast.agent.is_none() && !toast.reminder && toast.conversation_id == conversation_id
+        };
         let ids: Vec<u64> = self
             .toasts
             .iter()
@@ -480,7 +507,7 @@ impl ToastStack {
         for toast in self.toasts.iter_mut().take(MAX_VISIBLE) {
             if toast.queued {
                 toast.queued = false;
-                toast.timer = ToastTimer::new(now, toast.mentions_me);
+                toast.timer = ToastTimer::new(now, toast.mentions_me || toast.reminder);
                 toast.fade = Fade::new(0., 1., now, fade_in, Curve::Linear);
             }
         }
@@ -676,6 +703,30 @@ mod tests {
         }
         assert_eq!(visible_chats(&stack), ["a", "b", "c"]);
         assert_eq!(stack.queued_count(), 2);
+    }
+
+    #[test]
+    fn a_reminder_stays_when_its_chat_is_read_and_keeps_its_10_seconds_when_promoted() {
+        let mut stack = ToastStack::default();
+        let start = Instant::now();
+        let ids: Vec<u64> = ["a", "b", "c"]
+            .into_iter()
+            .map(|chat| stack.push(&incoming(chat, false), start).id)
+            .collect();
+        let reminder = stack.push_reminder("Chat", "Laporan", "a", "m", start);
+        assert_eq!(stack.remove_conversation("a"), vec![ids[0]]);
+        let later = start + Duration::from_secs(30);
+        stack.promote(later, FADE_IN);
+        assert!(
+            !stack
+                .expired(later + Duration::from_secs(9))
+                .contains(&reminder)
+        );
+        assert!(
+            stack
+                .expired(later + Duration::from_secs(11))
+                .contains(&reminder)
+        );
     }
 
     #[test]

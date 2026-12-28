@@ -101,6 +101,8 @@ actions!(
         PanShareRight,
         ShowShortcuts,
         OpenSettings,
+        LockApp,
+        TogglePrivacy,
         ZoomIn,
         ZoomOut,
         ZoomReset
@@ -174,6 +176,9 @@ pub const SHORTCUTS: &[Shortcut] = &[
     shortcut!(General, OutsideTextFields, "Pop out selected chat", "ctrl-enter", Some("cmd-enter"), PopOutSelectedChat),
     shortcut!(General, GlobalOverTextFields, "Keyboard shortcuts", "ctrl-.", Some("cmd-."), ShowShortcuts),
     shortcut!(General, GlobalOverTextFields, "Settings", "ctrl-,", Some("cmd-,"), OpenSettings),
+    shortcut!(General, GlobalOverTextFields, "Lock the app", "ctrl-shift-l", Some("cmd-shift-l"), LockApp),
+    // Cmd+Option+H is "Hide others" on macOS, so it keeps Control there.
+    shortcut!(General, GlobalOverTextFields, "Privacy mode", "ctrl-alt-h", None, TogglePrivacy),
     shortcut!(General, OutsideComposer, "Zoom in", "ctrl-=", Some("cmd-="), ZoomIn),
     shortcut!(General, GlobalOverTextFields, "Zoom out", "ctrl--", Some("cmd--"), ZoomOut),
     shortcut!(General, GlobalOverTextFields, "Reset zoom level", "ctrl-0", Some("cmd-0"), ZoomReset),

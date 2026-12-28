@@ -653,7 +653,7 @@ pub fn item_row(
                     cx.stop_propagation();
                     post_run(SharedCommand::JumpToPost(index), window, cx)
                 })
-                .child(post),
+                .child(app_ui_kit::privacy::cover(SharedString::from(post))),
         );
     h_flex()
         .id(ElementId::NamedInteger("shared-item".into(), index as u64))
@@ -667,7 +667,8 @@ pub fn item_row(
         .hover(|row| row.bg(theme::row_hover()))
         .on_click(move |_, window, cx| open_run(SharedCommand::OpenItem(index), window, cx))
         .child(item_badge(item))
-        .child(
+        .child(app_ui_kit::privacy::zone(
+            ElementId::NamedInteger("privacy-shared".into(), index as u64),
             v_flex()
                 .flex_1()
                 .min_w_0()
@@ -676,10 +677,12 @@ pub fn item_row(
                         .truncate()
                         .text_size(theme::text_label())
                         .text_color(theme::text())
-                        .child(item.name().to_owned()),
+                        .child(app_ui_kit::privacy::cover(SharedString::from(
+                            item.name().to_owned(),
+                        ))),
                 )
                 .child(source),
-        )
+        ))
         .children(download.map(|label| {
             div()
                 .flex_none()

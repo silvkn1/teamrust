@@ -403,6 +403,29 @@ mod keys {
     }
 
     #[gpui_kit::test]
+    fn a_quick_reply_is_inserted_as_it_is_and_not_sent(cx: &mut TestAppContext) {
+        let text = "Selamat pagi,\n\n  **terima kasih** :)\nSalam";
+        for key in ["enter", "tab"] {
+            let mut typist = typist(cx);
+            let composer = typist.composer.clone();
+            typist.act(|_, cx| {
+                let store = composer.read(cx).app.read(cx).store.clone();
+                crate::quick_replies::save(
+                    &store,
+                    &[crate::quick_replies::QuickReply {
+                        name: "salam".to_owned(),
+                        text: text.to_owned(),
+                    }],
+                );
+            });
+            typist.type_text("/salam");
+            typist.press(key);
+            // Still in the box, so nothing was sent.
+            assert_eq!(typist.value(), text, "{key}");
+        }
+    }
+
+    #[gpui_kit::test]
     fn chat_focus_skips_channel_mention_prefetch(cx: &mut TestAppContext) {
         let (handle, composer) = demo_composer(cx);
         let mut visual = gpui_kit::VisualTestContext::from_window(handle, cx);

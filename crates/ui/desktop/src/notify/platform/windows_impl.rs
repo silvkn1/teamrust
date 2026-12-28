@@ -9,9 +9,9 @@ use gpui_kit::Window;
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, POINT, RECT, WPARAM};
 use windows::Win32::Graphics::Dwm::{
-    DWMWA_BORDER_COLOR, DWMWA_CLOAKED, DWMWA_COLOR_NONE, DWMWA_EXTENDED_FRAME_BOUNDS,
-    DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND, DwmGetWindowAttribute,
-    DwmSetWindowAttribute,
+    DWMWA_BORDER_COLOR, DWMWA_CLOAKED, DWMWA_COLOR_NONE, DWMWA_DISALLOW_PEEK,
+    DWMWA_EXTENDED_FRAME_BOUNDS, DWMWA_FORCE_ICONIC_REPRESENTATION, DWMWA_WINDOW_CORNER_PREFERENCE,
+    DWMWCP_DONOTROUND, DwmGetWindowAttribute, DwmSetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
     CreateBitmap, DEVMODEW, DISPLAY_DEVICE_ACTIVE, DISPLAY_DEVICEW, DeleteObject,
@@ -58,6 +58,23 @@ pub fn native_handle(window: &Window) -> Option<NativeHandle> {
     match HasWindowHandle::window_handle(window).ok()?.as_raw() {
         RawWindowHandle::Win32(handle) => Some(handle.hwnd.get()),
         _ => None,
+    }
+}
+
+/// While the app is locked the taskbar shows the app icon, not the last picture of the
+/// window: a minimized window does not draw the cover.
+pub fn set_previews_hidden(handle: NativeHandle, hidden: bool) {
+    let value = BOOL::from(hidden);
+    for attribute in [DWMWA_FORCE_ICONIC_REPRESENTATION, DWMWA_DISALLOW_PEEK] {
+        // SAFETY: the value outlives the call and has the size that is passed.
+        let _ = unsafe {
+            DwmSetWindowAttribute(
+                hwnd(handle),
+                attribute,
+                (&raw const value).cast(),
+                std::mem::size_of::<BOOL>() as u32,
+            )
+        };
     }
 }
 

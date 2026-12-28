@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::time::Instant;
 
 use app_base::format::Zone;
+use app_ui_kit::privacy;
 use app_ui_kit::render::elements::emoji_text;
 use chrono::{DateTime, Local, NaiveDate, Utc};
 use gpui_kit::assets::IconName;
@@ -20,7 +21,7 @@ use super::scroll_edge::with_top_edge;
 use super::widgets::icon;
 use crate::activity::{Entry, Kind};
 use crate::activity_center::ActivityCenter;
-use crate::i18n::tr;
+use crate::i18n::{tr, tr_with};
 
 use crate::app_state::{
     AppEvent, AppState, QuickView, selection_for, selection_for_or_store, selection_title,
@@ -414,6 +415,155 @@ impl QuickViewPane {
             })
     }
 
+    /// The open reminders, above the saved messages.
+    fn reminder_rows(&self, cx: &Context<Self>) -> Vec<AnyElement> {
+        let state = self.app.read(cx);
+        if state.message_reminders.is_empty() {
+            return Vec::new();
+        }
+        let show_preview = state.account_chat_settings().notifications.show_preview;
+        let today = Local::now().date_naive();
+        let heading = div()
+            .px(px(12.))
+            .py(px(4.))
+            .text_size(theme::text_small())
+            .font_weight(FontWeight::SEMIBOLD)
+            .text_color(theme::text_muted())
+            .child(tr("quick_view.reminders"))
+            .into_any_element();
+        let rows = state
+            .message_reminders
+            .iter()
+            .enumerate()
+            .map(|(index, reminder)| {
+                let due = reminder.due_at.with_timezone(&Local);
+                let clock = format::clock_label(&due);
+                let when = if due.date_naive() == today {
+                    clock
+                } else {
+                    format!("{} {clock}", format::weekday_date_label(due.date_naive()))
+                };
+                let when = if reminder.due_at <= Utc::now() {
+                    tr_with("quick_view.reminder_due", &[("when", &when)])
+                } else {
+                    when
+                };
+                let place = place_of(&state.sidebar, &reminder.conversation_id)
+                    .unwrap_or_else(|| tr("quick_view.reminder_unknown_chat"));
+                let preview = if show_preview {
+                    reminder.preview.clone()
+                } else {
+                    tr("state.notify.reminder_hidden")
+                };
+                self.reminder_row(index, reminder, place, when, preview, cx)
+            });
+        let divider = div()
+            .w_full()
+            .h(px(1.))
+            .my(px(4.))
+            .bg(theme::border())
+            .into_any_element();
+        std::iter::once(heading)
+            .chain(rows)
+            .chain(std::iter::once(divider))
+            .collect()
+    }
+
+    fn reminder_row(
+        &self,
+        index: usize,
+        reminder: &store::Reminder,
+        place: String,
+        when: String,
+        preview: String,
+        cx: &Context<Self>,
+    ) -> AnyElement {
+        let app = self.app.clone();
+        let (conversation_id, message_id) = (
+            reminder.conversation_id.clone(),
+            reminder.message_id.clone(),
+        );
+        let (delete_conversation, delete_message) = (conversation_id.clone(), message_id.clone());
+        let delete = div()
+            .id(ElementId::Name(
+                format!("quick-reminder-delete-{index}").into(),
+            ))
+            .flex_none()
+            .size(px(BUTTON_SIZE))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded(px(6.))
+            .cursor_pointer()
+            .hover(|button| button.bg(theme::popup_hover()))
+            .child(icon(IconName::Trash, 14., theme::text_muted()))
+            .tooltip(|window, cx| Tooltip::new(tr("quick_view.delete_reminder")).build(window, cx))
+            .on_click(move |_, _, cx| {
+                cx.stop_propagation();
+                app.update(cx, |state, cx| {
+                    state.delete_reminder(&delete_conversation, &delete_message, cx)
+                });
+            });
+        let element = h_flex()
+            .id(ElementId::Name(format!("quick-reminder-{index}").into()))
+            .w_full()
+            .p(px(12.))
+            .gap(px(12.))
+            .items_start()
+            .rounded(px(8.))
+            .cursor_pointer()
+            .hover(|row| row.bg(theme::row_hover()))
+            .child(
+                div()
+                    .flex_none()
+                    .size(px(AVATAR_SIZE))
+                    .flex()
+                    .items_center()
+                    .justify_center()
+                    .child(icon(IconName::Clock, 18., theme::accent_text())),
+            )
+            .child(
+                v_flex()
+                    .flex_1()
+                    .min_w_0()
+                    .gap(px(2.))
+                    .child(
+                        div()
+                            .truncate()
+                            .text_size(theme::text_body())
+                            .font_weight(FontWeight::SEMIBOLD)
+                            .text_color(theme::text())
+                            .child(emoji_text(place)),
+                    )
+                    .child(
+                        div()
+                            .text_size(theme::text_small())
+                            .text_color(theme::text_muted())
+                            .child(when),
+                    )
+                    .child(
+                        div()
+                            .line_clamp(PREVIEW_LINES)
+                            .text_ellipsis()
+                            .text_size(theme::text_label())
+                            .text_color(theme::text_soft())
+                            .child(privacy::cover(emoji_text(preview))),
+                    ),
+            )
+            .child(delete)
+            .on_click(cx.listener(move |_, _, _, cx| {
+                cx.emit(QuickViewEvent::Open {
+                    conversation_id: conversation_id.clone(),
+                    message_id: Some(message_id.clone()),
+                });
+            }));
+        privacy::zone(
+            SharedString::from(format!("privacy-reminder-{index}")),
+            element,
+        )
+        .into_any_element()
+    }
+
     fn row(&self, row: &QuickRow, index: usize, cx: &Context<Self>) -> AnyElement {
         let group = SharedString::from(format!("quick-row-group-{index}"));
         let (conversation_id, message_id) = (row.conversation_id.clone(), row.message_id.clone());
@@ -422,7 +572,7 @@ impl QuickViewPane {
             .clone()
             .map(|item| self.unsave_button(item, index, group.clone()));
         let directory = &self.app.read(cx).directory;
-        h_flex()
+        let element = h_flex()
             .id(ElementId::Name(format!("quick-row-{index}").into()))
             .group(group)
             .relative()
@@ -481,7 +631,7 @@ impl QuickViewPane {
                             .text_size(theme::text_body())
                             .line_height(relative(1.4))
                             .text_color(theme::text_soft())
-                            .child(emoji_text(row.preview.clone())),
+                            .child(privacy::cover(emoji_text(row.preview.clone()))),
                     ),
             )
             .children(unsave)
@@ -490,8 +640,12 @@ impl QuickViewPane {
                     conversation_id: conversation_id.clone(),
                     message_id: message_id.clone(),
                 });
-            }))
-            .into_any_element()
+            }));
+        privacy::zone(
+            SharedString::from(format!("privacy-quick-{index}")),
+            element,
+        )
+        .into_any_element()
     }
 
     fn saved_avatar(&self, row: &QuickRow, ring: Hsla, cx: &App) -> AnyElement {
@@ -533,7 +687,7 @@ impl QuickViewPane {
                 .text_size(theme::text_label())
                 .line_height(relative(1.4))
                 .text_color(theme::text_soft())
-                .child(emoji_text(text))
+                .child(privacy::cover(emoji_text(text)))
         };
         if !row.is_group {
             return preview_text(row.preview.clone()).into_any_element();
@@ -586,7 +740,7 @@ impl QuickViewPane {
         let conversation_id = row.conversation_id.clone();
         let message_id = row.message_id.clone();
         let root_id = row.root_id.clone();
-        h_flex()
+        let element = h_flex()
             .id(ElementId::Name(format!("quick-row-{index}").into()))
             .group(group.clone())
             .relative()
@@ -638,8 +792,12 @@ impl QuickViewPane {
                     window,
                     cx,
                 );
-            }))
-            .into_any_element()
+            }));
+        privacy::zone(
+            SharedString::from(format!("privacy-saved-{index}")),
+            element,
+        )
+        .into_any_element()
     }
 
     fn saved_detail_pane(&self, cx: &App) -> AnyElement {
@@ -762,11 +920,12 @@ impl Render for QuickViewPane {
             }
             self.request_lazy_data(faces, presence_users, cx);
 
-            let list: Vec<AnyElement> = rows
-                .iter()
-                .enumerate()
-                .map(|(index, row)| self.saved_row(row, index, cx))
-                .collect();
+            let mut list = self.reminder_rows(cx);
+            list.extend(
+                rows.iter()
+                    .enumerate()
+                    .map(|(index, row)| self.saved_row(row, index, cx)),
+            );
             return h_flex()
                 .debug_selector(|| "shell/islands/main".into())
                 .flex_1()

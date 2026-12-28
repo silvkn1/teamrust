@@ -2,6 +2,7 @@ pub mod app_icon;
 pub mod app_quit;
 pub mod autostart;
 pub mod avatar_image;
+pub mod cover;
 pub mod crash_log;
 pub mod diagnostics;
 pub mod downloads;
@@ -41,6 +42,7 @@ pub mod user_activity;
 pub mod version;
 pub mod wake;
 pub mod window_focus;
+pub mod windows_hello;
 
 pub const APP_NAME: &str = "teamrust";
 

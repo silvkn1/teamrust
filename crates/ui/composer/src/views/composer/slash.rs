@@ -9,6 +9,7 @@ use teams_core::{ForcedAvailability, ForcedKind};
 
 use super::Composer;
 use crate::i18n::tr;
+use crate::quick_replies::{self, QuickReply};
 use crate::theme::{self, ElevatedSurface as _};
 use crate::views::actions::OpenSwitcher;
 use crate::views::chat_menu::confirm_leave;
@@ -163,16 +164,61 @@ pub fn matching(query: &str, context: SlashContext) -> Vec<SlashCommand> {
     starts.chain(contains).chain(described).copied().collect()
 }
 
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SlashEntry {
+    Command(SlashCommand),
+    Reply(QuickReply),
+}
+
+impl SlashEntry {
+    fn name(&self) -> &str {
+        match self {
+            SlashEntry::Command(command) => command.name(),
+            SlashEntry::Reply(reply) => &reply.name,
+        }
+    }
+
+    fn description(&self) -> String {
+        match self {
+            SlashEntry::Command(command) => command.description(),
+            SlashEntry::Reply(reply) => reply.text.lines().next().unwrap_or_default().to_owned(),
+        }
+    }
+}
+
+/// The built-in commands first, then the user's own replies by name. A reply named like a
+/// built-in command is never offered.
+pub fn entries(query: &str, context: SlashContext, replies: &[QuickReply]) -> Vec<SlashEntry> {
+    let mut own: Vec<(String, &QuickReply)> = replies
+        .iter()
+        .map(|reply| (reply.name.to_lowercase(), reply))
+        .filter(|(name, _)| {
+            name.contains(query) && commands().all(|command| command.name() != name)
+        })
+        .collect();
+    own.sort_by(|(left, _), (right, _)| {
+        (!left.starts_with(query), left).cmp(&(!right.starts_with(query), right))
+    });
+    matching(query, context)
+        .into_iter()
+        .map(SlashEntry::Command)
+        .chain(
+            own.into_iter()
+                .map(|(_, reply)| SlashEntry::Reply(reply.clone())),
+        )
+        .collect()
+}
+
 pub struct SlashPopup {
     pub range: Range<usize>,
     pub query: String,
-    pub commands: Vec<SlashCommand>,
+    pub commands: Vec<SlashEntry>,
     pub highlighted: usize,
     scroll: ScrollHandle,
 }
 
 impl SlashPopup {
-    pub fn new(range: Range<usize>, query: String, commands: Vec<SlashCommand>) -> Self {
+    pub fn new(range: Range<usize>, query: String, commands: Vec<SlashEntry>) -> Self {
         SlashPopup {
             range,
             query,
@@ -190,12 +236,12 @@ impl SlashPopup {
         }
     }
 
-    pub fn selected(&self) -> Option<SlashCommand> {
-        self.commands.get(self.highlighted).copied()
+    pub fn selected(&self) -> Option<SlashEntry> {
+        self.commands.get(self.highlighted).cloned()
     }
 }
 
-fn row(index: usize, command: SlashCommand, selected: bool) -> Stateful<Div> {
+fn row(index: usize, entry: &SlashEntry, selected: bool) -> Stateful<Div> {
     h_flex()
         .id(ElementId::Name(format!("slash-row-{index}").into()))
         .flex_none()
@@ -215,7 +261,7 @@ fn row(index: usize, command: SlashCommand, selected: bool) -> Stateful<Div> {
                 .text_size(theme::text_label())
                 .font_weight(FontWeight::SEMIBOLD)
                 .text_color(theme::text())
-                .child(format!("/{}", command.name())),
+                .child(format!("/{}", entry.name())),
         )
         .child(
             div()
@@ -224,7 +270,7 @@ fn row(index: usize, command: SlashCommand, selected: bool) -> Stateful<Div> {
                 .truncate()
                 .text_size(theme::text_small())
                 .text_color(theme::text_muted())
-                .child(command.description()),
+                .child(entry.description()),
         )
 }
 
@@ -244,9 +290,9 @@ pub fn render(
     on_pick: impl Fn(usize, &mut Window, &mut App) + 'static,
 ) -> AnyElement {
     let on_pick = Rc::new(on_pick);
-    let rows = popup.commands.iter().enumerate().map(|(index, command)| {
+    let rows = popup.commands.iter().enumerate().map(|(index, entry)| {
         let on_pick = on_pick.clone();
-        row(index, *command, index == popup.highlighted)
+        row(index, entry, index == popup.highlighted)
             .on_click(move |_, window, cx| on_pick(index, window, cx))
     });
     let visible = popup.commands.len().clamp(1, VISIBLE_ROWS) as f32;
@@ -327,7 +373,8 @@ impl Composer {
         if unchanged {
             return;
         }
-        let commands = matching(&query, self.slash_context(cx));
+        let replies = quick_replies::load(&self.app.read(cx).store);
+        let commands = entries(&query, self.slash_context(cx), &replies);
         self.slash_popup = Some(SlashPopup::new(range, query, commands));
     }
 
@@ -335,12 +382,22 @@ impl Composer {
         let Some(popup) = self.slash_popup.take() else {
             return;
         };
-        let Some(command) = popup.selected() else {
+        let Some(entry) = popup.selected() else {
             return;
         };
         let typed_end = popup.range.end;
-        self.replace_text(popup.range, "", typed_end, window, cx);
-        self.run_slash_command(command, window, cx);
+        match entry {
+            SlashEntry::Command(command) => {
+                self.replace_text(popup.range, "", typed_end, window, cx);
+                self.run_slash_command(command, window, cx);
+            }
+            // Only inserted: the user reads it and sends it. A text that starts with "/"
+            // must not open the menu again.
+            SlashEntry::Reply(reply) => {
+                self.slash_dismissed = true;
+                self.replace_text(popup.range, &reply.text, typed_end, window, cx);
+            }
+        }
         cx.notify();
     }
 
@@ -420,7 +477,31 @@ impl Composer {
 
 #[cfg(test)]
 mod tests {
-    use super::{SlashContext, active_query, matching};
+    use super::{SlashCommand, SlashContext, SlashEntry, active_query, entries, matching};
+    use crate::quick_replies::QuickReply;
+
+    #[test]
+    fn own_replies_follow_the_commands_and_never_shadow_one() {
+        let replies: Vec<QuickReply> = ["rabu", "Away", "amin", "salam", "am"]
+            .iter()
+            .map(|name| QuickReply {
+                name: (*name).to_owned(),
+                text: "Halo".to_owned(),
+            })
+            .collect();
+        let found = entries("a", chat(), &replies);
+        let commands = matching("a", chat()).len();
+        assert!(
+            found[..commands]
+                .iter()
+                .all(|entry| matches!(entry, SlashEntry::Command(_)))
+        );
+        let own: Vec<&str> = found[commands..].iter().map(SlashEntry::name).collect();
+        assert_eq!(own, ["am", "amin", "rabu", "salam"]);
+        let typed: Vec<SlashEntry> = entries("sal", chat(), &replies);
+        assert_eq!(typed.last().map(SlashEntry::name), Some("salam"));
+        assert!(!typed.iter().any(|entry| entry.name() == "amin"));
+    }
 
     fn chat() -> SlashContext {
         SlashContext {
@@ -463,6 +544,19 @@ mod tests {
         assert_eq!(found[1].name(), "busy");
         assert!(found.iter().any(|command| command.name() == "available"));
         assert_eq!(matching("status", chat())[0].name(), "available");
+    }
+
+    #[test]
+    fn the_quick_reply_form_knows_every_built_in_command() {
+        let names: Vec<&str> = SlashCommand::ALL
+            .iter()
+            .map(|command| command.name())
+            .collect();
+        let mut listed = crate::quick_replies::BUILT_IN_NAMES.to_vec();
+        listed.sort_unstable();
+        let mut sorted = names;
+        sorted.sort_unstable();
+        assert_eq!(sorted, listed);
     }
 
     #[test]

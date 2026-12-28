@@ -1,5 +1,6 @@
 use std::rc::Rc;
 
+use app_ui_kit::privacy;
 use app_ui_kit::render::elements::emoji_text;
 use chrono::{DateTime, Utc};
 use gpui_kit::assets::IconName;
@@ -534,7 +535,7 @@ pub fn render(
             .border_color(theme::border_strong())
             .text_size(theme::text_small())
             .text_color(theme::text_muted())
-            .child(emoji_text(quote))
+            .child(privacy::cover(emoji_text(quote)))
     });
     let subject = entry.proposal.subject.clone().map(|subject| {
         div()
@@ -542,7 +543,7 @@ pub fn render(
             .text_size(theme::text_heading())
             .font_weight(FontWeight::SEMIBOLD)
             .text_color(theme::text_strong())
-            .child(subject)
+            .child(privacy::cover(SharedString::from(subject)))
     });
     let labels = entry.mention_labels.clone();
     let documents = entry.proposal.files.iter().map(|file| {
@@ -582,9 +583,9 @@ pub fn render(
                             .w_full()
                             .truncate()
                             .text_color(theme::text())
-                            .child(name),
+                            .child(privacy::cover(SharedString::from(name))),
                     )
-                    .children(folder)
+                    .children(folder.map(privacy::cover))
                     .tooltip(move |window, cx| Tooltip::new(tooltip.clone()).build(window, cx)),
             )
             .child(
@@ -605,7 +606,11 @@ pub fn render(
         .children(subject)
         .children(documents)
         .when(!entry.proposal.text.is_empty(), |draft| {
-            draft.child(render_blocks_in_full(&entry.body, "proposal-body", cx))
+            draft.child(privacy::cover(render_blocks_in_full(
+                &entry.body,
+                "proposal-body",
+                cx,
+            )))
         })
         .when(!labels.is_empty(), |draft| {
             draft.tooltip(move |window, cx| {
@@ -632,9 +637,15 @@ pub fn render(
         .w_full()
         .gap(px(CARD_GAP))
         .debug_selector(|| PROPOSAL_CONTENT.into())
-        .children(quote)
-        .child(draft)
-        .children(images);
+        .child(privacy::zone(
+            SharedString::from(format!("privacy-proposal-{}", entry.proposal.id)),
+            v_flex()
+                .w_full()
+                .gap(px(CARD_GAP))
+                .children(quote)
+                .child(draft)
+                .children(images.map(privacy::cover)),
+        ));
     let chips_shown = allow_chips.is_some();
     let session = entry
         .proposal

@@ -99,6 +99,55 @@ pub fn confirm(state: &Entity<AppState>, window: &mut Window, cx: &mut App) {
     confirm_with(state, None, window, cx);
 }
 
+/// From the lock screen, which asked itself: the dialog of `confirm` sits under the cover.
+pub fn sign_out_now(state: &Entity<AppState>, cx: &mut App) {
+    if let Some(key) = unavailable(state, cx) {
+        show_on_lock_screen(key, cx);
+        return;
+    }
+    let state = crate::loaded_orgs::call_or_shown(cx).unwrap_or_else(|| state.clone());
+    start(state, None, cx);
+}
+
+/// Why this run cannot sign out.
+fn unavailable(state: &Entity<AppState>, cx: &App) -> Option<&'static str> {
+    if state.read(cx).mode.demo {
+        Some("sign_out.demo")
+    } else if custom_session(std::env::args()) {
+        Some("sign_out.custom_session")
+    } else {
+        None
+    }
+}
+
+/// A notice of the app sits under the cover.
+fn show_on_lock_screen(key: &'static str, cx: &mut App) {
+    if let Some(lock) = app_widgets::app_lock::handle(cx) {
+        lock.update(cx, |lock, cx| lock.show_notice(key, cx));
+    }
+}
+
+/// A confirmed sign-out waits for this start, and no later sign-in took the account over.
+pub fn pending(account: &Account) -> bool {
+    marker_path(account).is_some_and(|marker| {
+        marker.exists()
+            && marker
+                .parent()
+                .is_some_and(|data_dir| !later_sign_in(true, data_dir))
+    })
+}
+
+/// The app lock's PIN goes with the sign-out: the way out for a forgotten one.
+pub fn forget_pin(account: &Account) {
+    if store::app_lock::PinVault::delete(&lock_vault(account)).is_err() {
+        app_base::diagnostics::record("sign-out: the app lock PIN stays in the keyring");
+    }
+}
+
+pub fn lock_vault(account: &Account) -> store::app_lock::KeyringVault {
+    store::app_lock::KeyringVault::new(account.scoped("app-lock").into_owned())
+}
+
 /// Asks before the email typed at the cold-start prompt replaces the account that is signed
 /// in on this device. The personal context stays signed in either way.
 pub fn confirm_account_change(
@@ -116,14 +165,7 @@ fn confirm_with(
     window: &mut Window,
     cx: &mut App,
 ) {
-    let unavailable = if state.read(cx).mode.demo {
-        Some("sign_out.demo")
-    } else if custom_session(std::env::args()) {
-        Some("sign_out.custom_session")
-    } else {
-        None
-    };
-    if let Some(key) = unavailable {
+    if let Some(key) = unavailable(state, cx) {
         state.update(cx, |state, cx| state.raise_notice(tr(key), None, cx));
         return;
     }
@@ -232,6 +274,7 @@ fn restart(state: &Entity<AppState>, next_email: Option<&str>, cx: &mut App) {
             app_base::diagnostics::record(format!("sign-out: restart failed: {error}"));
             let text = tr("notice.generic_detail").replace("%{detail}", &error.to_string());
             state.update(cx, |state, cx| state.raise_notice(text, None, cx));
+            show_on_lock_screen("lock.sign_out_failed", cx);
         }
     }
 }
@@ -1236,6 +1279,34 @@ mod tests {
         ] {
             assert!(!is_account_entry(name), "{name}");
         }
+    }
+
+    #[test]
+    fn signing_out_removes_the_reminders() {
+        let root = tempfile::tempdir().unwrap();
+        let cache = root.path().join("cache.sqlite3");
+        let store = store::Store::open(&cache).unwrap();
+        store
+            .set_reminder(&store::Reminder {
+                conversation_id: "19:chat".to_owned(),
+                message_id: "m1".to_owned(),
+                due_at: chrono::Utc::now(),
+                preview: "Laporan".to_owned(),
+                shown: false,
+            })
+            .unwrap();
+        store.set_meta("lock.enabled", "true").unwrap();
+        drop(store);
+        let outcome = super::remove_account_files(
+            root.path(),
+            Vec::new(),
+            std::time::Duration::from_secs(5),
+            |_| {},
+        );
+        assert!(outcome.errors.is_empty(), "{:?}", outcome.errors);
+        let after = store::Store::open(&cache).unwrap();
+        assert!(after.reminders().unwrap().is_empty());
+        assert_eq!(after.meta("lock.enabled").unwrap(), None);
     }
 
     #[test]

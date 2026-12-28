@@ -9,6 +9,60 @@ const SLOT_MINUTES: u32 = 30;
 const TIME_STEP_MINUTES: i32 = 15;
 const MAX_DAYS_AHEAD: i64 = 7;
 pub const DAY_CHOICES: usize = 7;
+const REMIND_HOUR: u32 = 9;
+/// Until this hour the night still runs: "tomorrow morning" is the morning about to come.
+const NIGHT_ENDS_HOUR: u32 = 5;
+
+/// When "Remind me later" comes back.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum RemindChoice {
+    InOneHour,
+    InThreeHours,
+    TomorrowMorning,
+    MondayMorning,
+}
+
+impl RemindChoice {
+    pub const ALL: [RemindChoice; 4] = [
+        RemindChoice::InOneHour,
+        RemindChoice::InThreeHours,
+        RemindChoice::TomorrowMorning,
+        RemindChoice::MondayMorning,
+    ];
+
+    pub fn label(self) -> String {
+        let key = match self {
+            RemindChoice::InOneHour => "message_menu.remind_1h",
+            RemindChoice::InThreeHours => "message_menu.remind_3h",
+            RemindChoice::TomorrowMorning => "message_menu.remind_tomorrow",
+            RemindChoice::MondayMorning => "message_menu.remind_monday",
+        };
+        let nine = NaiveTime::from_hms_opt(REMIND_HOUR, 0, 0).unwrap_or_default();
+        crate::ui_locale::tr_with(key, &[("time", &crate::format::clock_label(&nine))])
+    }
+}
+
+/// Always after `now`, in local time.
+pub fn remind_at(choice: RemindChoice, now: DateTime<Local>) -> DateTime<Local> {
+    let today = now.date_naive();
+    let nine = |date: NaiveDate| local_at(date, NaiveTime::from_hms_opt(REMIND_HOUR, 0, 0)?);
+    match choice {
+        RemindChoice::InOneHour => now + Duration::hours(1),
+        RemindChoice::InThreeHours => now + Duration::hours(3),
+        RemindChoice::TomorrowMorning => {
+            let date = if now.hour() < NIGHT_ENDS_HOUR {
+                today
+            } else {
+                today + Duration::days(1)
+            };
+            nine(date).unwrap_or(now + Duration::days(1))
+        }
+        RemindChoice::MondayMorning => nine(today)
+            .filter(|at| today.weekday() == Weekday::Mon && *at > now)
+            .or_else(|| nine(next_monday(today)))
+            .unwrap_or(now + Duration::days(7)),
+    }
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PresetKind {
@@ -389,5 +443,49 @@ mod tests {
         assert_eq!(describe(at(9, 15, 30), now), "today 15:30");
         assert_eq!(describe(at(12, 8, 15), now), "Mon 08:15");
         assert_eq!(describe(at(16, 8, 15), now), "Fri, Oct 16 08:15");
+    }
+}
+
+#[cfg(test)]
+mod remind_tests {
+    use chrono::{DateTime, Local, TimeZone};
+
+    use super::{RemindChoice, remind_at};
+
+    // 28 December 2026 is a Monday.
+    fn at(day: u32, hour: u32, minute: u32) -> DateTime<Local> {
+        Local
+            .with_ymd_and_hms(2026, 12, day, hour, minute, 0)
+            .earliest()
+            .unwrap()
+    }
+
+    #[test]
+    fn hours_count_from_now() {
+        let now = at(28, 23, 30);
+        assert_eq!(remind_at(RemindChoice::InOneHour, now), at(29, 0, 30));
+        assert_eq!(remind_at(RemindChoice::InThreeHours, now), at(29, 2, 30));
+    }
+
+    #[test]
+    fn tomorrow_morning_is_the_next_morning_also_after_midnight() {
+        let choice = RemindChoice::TomorrowMorning;
+        assert_eq!(remind_at(choice, at(28, 23, 30)), at(29, 9, 0));
+        assert_eq!(remind_at(choice, at(29, 0, 30)), at(29, 9, 0));
+        assert_eq!(remind_at(choice, at(29, 8, 0)), at(30, 9, 0));
+        assert_eq!(remind_at(choice, at(29, 15, 0)), at(30, 9, 0));
+    }
+
+    #[test]
+    fn monday_morning_is_today_before_nine_and_next_week_from_nine() {
+        let choice = RemindChoice::MondayMorning;
+        assert_eq!(remind_at(choice, at(28, 8, 59)), at(28, 9, 0));
+        let next = Local
+            .with_ymd_and_hms(2027, 1, 4, 9, 0, 0)
+            .earliest()
+            .unwrap();
+        assert_eq!(remind_at(choice, at(28, 9, 0)), next);
+        assert_eq!(remind_at(choice, at(28, 14, 0)), next);
+        assert_eq!(remind_at(choice, at(26, 8, 0)), at(28, 9, 0));
     }
 }

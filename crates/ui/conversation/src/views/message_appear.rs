@@ -36,19 +36,25 @@ pub struct Appearing {
     pub since: Instant,
     /// The way of a sent message from the composer to its bubble.
     pub flight: Option<Flight>,
+    /// The factor of the animation speed setting.
+    pub pace: f32,
 }
 
 impl Appearing {
+    pub fn duration(&self) -> Duration {
+        self.kind.duration().mul_f32(self.pace)
+    }
+
     /// Whether it still has to move. A flight takes as long as its way does.
     pub fn moving(&self) -> bool {
         match &self.flight {
             Some(flight) => !flight.done(),
-            None => progress_since(self.since, self.kind.duration()) < 1.,
+            None => self.progress() < 1.,
         }
     }
 
     pub fn progress(&self) -> f32 {
-        progress_since(self.since, self.kind.duration())
+        progress_since(self.since, self.duration())
     }
 }
 
@@ -90,14 +96,14 @@ pub fn incoming_scale(progress: f32) -> f32 {
 #[derive(Debug, Clone)]
 pub enum BubbleMotion {
     Send(SendLook),
-    Receive(Instant),
+    Receive { since: Instant, duration: Duration },
 }
 
 pub fn bubble_in_motion(bubble: impl IntoElement, motion: Option<BubbleMotion>) -> AnyElement {
     match motion {
         None => bubble.into_any_element(),
-        Some(BubbleMotion::Receive(since)) => {
-            let progress = progress_since(since, INCOMING_APPEAR);
+        Some(BubbleMotion::Receive { since, duration }) => {
+            let progress = progress_since(since, duration);
             scaled_bubble(bubble, incoming_scale(progress), progress < 1.)
         }
         Some(BubbleMotion::Send(look)) => flying_bubble(bubble, look),

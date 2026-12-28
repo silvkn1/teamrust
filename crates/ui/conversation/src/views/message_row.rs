@@ -1,3 +1,4 @@
+use app_ui_kit::privacy;
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -519,10 +520,10 @@ fn bubble(
             directory,
             cx,
         );
-        content = content.child(match probe {
+        content = content.child(privacy::cover(match probe {
             Some(probe) => flight_text(emoji, probe),
             None => emoji.into_any_element(),
-        });
+        }));
     } else if has_text(row) {
         let body = message_body_with_trailing_room(
             &row.blocks,
@@ -539,25 +540,25 @@ fn bubble(
         content = match probe {
             // One element around the text, spaced as it is in the content.
             Some(probe) => content.child(flight_text(v_flex().gap(px(6.)).children(body), probe)),
-            None => content.children(body),
+            None => content.children(body.into_iter().map(privacy::cover)),
         };
     }
-    content = content.children(attachments);
+    content = content.children(attachments.map(privacy::cover));
     content = content.children(
         row.meeting_link
             .clone()
-            .map(|url| meeting_join_chip(format!("message-{index}-join"), url)),
+            .map(|url| privacy::cover(meeting_join_chip(format!("message-{index}-join"), url))),
     );
     content = content.children(row.link_preview.as_ref().map(|preview| {
-        link_preview_card(
+        privacy::cover(link_preview_card(
             preview,
             format!("message-{index}-link"),
             directory,
             false,
             None,
-        )
+        ))
     }));
-    content = content.children(cards);
+    content = content.children(cards.into_iter().map(privacy::cover));
     if has_reactions {
         let pills = reaction_pills(
             &row.reactions,
@@ -993,7 +994,8 @@ fn left_row(
     ));
     column = column.children(agent_chip(agent_run));
     column = column.children(reaction_proposal.map(|pill| reaction_pill(pill, &row.key)));
-    column = column.children(translation_line(row, index, translation.as_ref()));
+    column =
+        column.children(translation_line(row, index, translation.as_ref()).map(privacy::cover));
     if let Some(note) = delivery_note(row, delivery, index) {
         column = column.child(note);
     }
@@ -1064,7 +1066,8 @@ fn own_row(
     );
     column = column.children(agent_chip(agent_run));
     column = column.children(reaction_proposal.map(|pill| reaction_pill(pill, &row.key)));
-    column = column.children(translation_line(row, index, translation.as_ref()));
+    column =
+        column.children(translation_line(row, index, translation.as_ref()).map(privacy::cover));
     if let Some(note) = delivery_note(row, delivery, index) {
         column = column.child(note);
     }
@@ -1121,7 +1124,9 @@ pub fn render_message_row(
         status_icons,
         appear: appearing,
     } = actions;
-    let appearing = appearing.filter(|appearing| !cx.reduce_motion() && appearing.moving());
+    // A send flight paints the text outside the row, so a covered row does not move.
+    let appearing = appearing
+        .filter(|appearing| !cx.reduce_motion() && !privacy::is_on(cx) && appearing.moving());
     let extras = BubbleExtras {
         hover: hovered,
         menu,
@@ -1166,8 +1171,10 @@ pub fn render_message_row(
         Some(select) => selectable_body(select, index, body).into_any_element(),
         None => body,
     };
+    let uncovered_by = ElementId::Name(format!("privacy-{}", row.key).into());
     container
-        .child(
+        .child(privacy::zone(
+            uncovered_by,
             div()
                 .id(ElementId::Name(format!("row-{index}").into()))
                 .mx(px(-ROW_PADDING))
@@ -1179,13 +1186,18 @@ pub fn render_message_row(
                 .map(|element| on_right_click(element, &row.key, right_press, open_context, reply))
                 .children(context_menu)
                 .child(body),
-        )
+        ))
         .into_any_element()
 }
 
 fn bubble_motion(row: &MessageRow, appearing: &Appearing, compact: bool) -> Option<BubbleMotion> {
     let flight = match appearing.kind {
-        AppearKind::Incoming => return Some(BubbleMotion::Receive(appearing.since)),
+        AppearKind::Incoming => {
+            return Some(BubbleMotion::Receive {
+                since: appearing.since,
+                duration: appearing.duration(),
+            });
+        }
         AppearKind::Own => appearing.flight.clone()?,
     };
     // A message that failed or was deleted on the way is shown as it is.

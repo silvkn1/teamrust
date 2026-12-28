@@ -64,6 +64,30 @@ search_page:
   person: "Person"
   type: "Type"
 settings:
+  privacy:
+    caption: "PRIVACY MODE"
+    enable: "Cover message text"
+    enable_detail: "Messages, previews and notifications are covered; point at one to read it. It only covers the screen: it does not lock the app or encrypt anything."
+    on_share: "Turn on while you share your screen"
+    on_share_detail: "It turns off again when the share ends, unless you had turned it on yourself."
+  lock:
+    caption: "APP LOCK"
+    enable: "Lock the app with a PIN"
+    enable_detail: "Covers every window of the app. It hides the app and does not encrypt the data on this disk. While the app is locked, agents with access through the local MCP server can still read the chats you allowed them."
+    after: "Lock after no input for"
+    after_one: "1 minute"
+    after_minutes: "%{count} minutes"
+    after_never: "Never"
+    on_system_lock: "Lock when Windows locks"
+    change_pin: "PIN"
+    change: "Change PIN"
+    current_pin: "Current PIN"
+    new_pin: "New PIN"
+    pin_again: "Repeat the new PIN"
+    pin_rule: "6 to 12 digits."
+    pin_mismatch: "The two PINs differ."
+    turned_on: "The app lock is on."
+    pin_changed: "The PIN was changed."
   search:
     no_results: No settings found
   nav:
@@ -148,6 +172,7 @@ settings:
     theme: THEME
     appearance_and_sound: APPEARANCE AND SOUND
     sound: SOUND
+    motion: MOTION
     spellcheck: SPELL CHECK
     access: "ACCESS"
     audio_devices: "AUDIO DEVICES"
@@ -347,10 +372,26 @@ settings:
     personal_mentions: "Personal @mentions"
     show_preview_detail: "Off: only \"New message\""
     team_mentions: "Team @mentions"
+    send_sound: "Send sound"
+    send_sound_detail: "A short, soft sound when you send a message. Silent during a call and in Do not disturb"
   appearance:
+    animation_speed: Animation speed
+    animation_speed_detail: "Off stops motion in the whole app. Reduced motion in the system settings still applies"
+    speed_slow: Slow
+    speed_normal: Normal
+    speed_fast: Fast
+    speed_off: "Off"
+    celebration: Celebration effects
+    celebration_detail: "Confetti when a new message says congratulations"
     color_scheme: Color scheme
     color_scheme_detail: The colors to use for teamrust
     color_scheme_detail_custom: "The colors to use for teamrust. Add your own as .toml files in %{path}"
+    color_purple: "Purple"
+    color_blue: "Blue"
+    color_green: "Green"
+    color_orange: "Orange"
+    color_pink: "Pink"
+    color_indigo: "Indigo"
     theme: Theme
     theme_detail: The theme to use for Teams
     theme_detail_locked_light: This color scheme is always light. High contrast still applies
@@ -382,6 +423,18 @@ settings:
       detail: "Calendar weeks, months and date pickers start on this day"
       auto: "Automatic (%{day})"
   chats:
+    quick_reply_builtin: "A built-in command has this name and wins over the reply."
+    quick_replies: "QUICK REPLIES"
+    quick_replies_detail: "Type / in the message box to insert one. Kept on this device."
+    quick_reply_add: "Add a quick reply"
+    quick_reply_new: "Add"
+    quick_reply_edit: "Edit"
+    quick_reply_name: "Name (no spaces, up to 32 characters)"
+    quick_reply_text: "Text (up to 4000 characters)"
+    quick_reply_error_name: "Enter a name of 1 to 32 characters without spaces."
+    quick_reply_error_taken: "This name is already used."
+    quick_reply_error_text: "Enter a text of up to 4000 characters."
+    quick_reply_error_full: "The list is full (100 quick replies)."
     customize_view: "Customize view"
     viewing_chats_channels: "Viewing chats and channels"
     viewing_chats_channels_detail: "Choose how chats, teams, and channels appear in the sidebar."
@@ -1420,6 +1473,9 @@ auth:
     placeholder: Email address
     continue: Continue
     checking: Checking…
+privacy:
+  title: "Privacy mode"
+  switch_off: "Turn off privacy mode"
 shell:
   settings_and_more: Settings and more
   show_apps: Show apps
@@ -1584,6 +1640,8 @@ shortcuts:
     composer: Messages and composer
     calls: Calls
   label:
+    privacy_mode: "Privacy mode"
+    lock_the_app: "Lock the app"
     accept_audio_call: "Accept audio call"
     accept_video_call: "Accept video call"
     bold: "Bold"
@@ -2409,6 +2467,11 @@ state:
     and_others: "%{names} and %{count} others"
     all: "All"
   notify:
+    reminder_deleted: "The message was deleted"
+    reminder_title: "Reminder"
+    reminder_hidden: "Open to see the message"
+    reminder_set: "Reminder set for %{when}"
+    agent_hidden: "Open to see the details"
     new_message: "New message"
     image: "Image"
     file: "File"
@@ -2643,6 +2706,11 @@ members:
   remove_title: "Remove %{name} from the conversation?"
   view_and_add: "View and add participants"
 message_menu:
+  remind: "Remind me later"
+  remind_1h: "In 1 hour"
+  remind_3h: "In 3 hours"
+  remind_tomorrow: "Tomorrow morning (%{time})"
+  remind_monday: "Monday morning (%{time})"
   agents: "Agents"
   copy_text: "Copy text"
   edit: "Edit"
@@ -2698,6 +2766,10 @@ profile_card:
   unknown_person: "Unknown person"
   video_call_with: "Start a video call with %{name}"
 quick_view:
+  reminders: "Reminders"
+  delete_reminder: "Delete reminder"
+  reminder_unknown_chat: "Chat not available"
+  reminder_due: "Due: %{when}"
   unknown_author: "Unknown"
   unsave: "Unsave"
   saved_detail_empty: "When you select a saved chat message, it'll show up here."
@@ -2989,3 +3061,25 @@ out_of_office:
   saving: "Saving..."
   save_failed: "Couldn't save out of office settings"
   conflict: "Out of office settings changed in Outlook. Reloaded the latest settings."
+lock:
+  title: "%{app} is locked"
+  checking: "Checking..."
+  enter_pin: "Type your PIN and press Enter."
+  unlock: "Unlock"
+  use_hello: "Use Windows Hello"
+  hello_message: "Unlock the app"
+  wrong_pin: "Wrong PIN."
+  hello_cancelled: "Windows Hello did not confirm. Try again or type the PIN."
+  sign_out_failed: "Signing out failed. The app stays locked."
+  wait: "Too many wrong tries. Try again in %{seconds} s."
+  unavailable: "The PIN cannot be read from the system keyring. The app stays locked."
+  retry: "Try again"
+  in_call: "A call is running."
+  hang_up: "Hang up"
+  forgot: "Forgot the PIN? Sign out"
+  sign_out_warning: "Signing out removes the data of this app on this computer."
+  sign_out_confirm: "Sign out and remove"
+  notification: "New notification"
+  keyring_failed: "The system keyring did not answer. Nothing was changed."
+  pin_unsure: "The system keyring did not answer in time. The PIN may have changed: check it before you rely on it."
+  turned_off: "The app lock is off."
