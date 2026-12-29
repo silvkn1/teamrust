@@ -10,9 +10,11 @@ use crate::outbox::{
 use crate::pending_rows::pending_row;
 use crate::rows::{Delivery, Row, message_draft_with_mentions, reply_excerpt};
 use crate::runtime;
+use crate::send_hold::{self, HeldSend};
 use crate::sidebar_model::ChannelKind;
 use chrono::{DateTime, Utc};
-use store::{ChatRecord, MessageRecord, OutboxState, OutboxTarget};
+use std::sync::Arc;
+use store::{ChatRecord, MessageRecord, OutboxState, OutboxTarget, Store};
 
 const DEMO_SENT_AFTER: Duration = Duration::from_millis(600);
 const DEMO_TYPING_AFTER: Duration = Duration::from_millis(1200);
@@ -72,6 +74,44 @@ fn store_demo_message(
             cx,
         );
     });
+}
+
+/// A send that waits out "Undo send", and for how long.
+type Held = (Arc<HeldSend>, Duration);
+
+/// Waits out the "Undo send" delay. The chat to send to then, or `None` when the message must
+/// not go: it was withdrawn, or its stored row was thrown away meanwhile.
+async fn wait_to_send(
+    held: Option<Held>,
+    store: &Store,
+    id: &str,
+    stored: bool,
+    conversation_id: String,
+) -> Option<String> {
+    let Some((held, delay)) = held else {
+        return Some(conversation_id);
+    };
+    if !held.wait(tokio::time::sleep(delay)).await {
+        return None;
+    }
+    if !stored {
+        return Some(conversation_id);
+    }
+    // The row may have moved to another chat id meanwhile.
+    store
+        .outbox_conversation(id)
+        .unwrap_or(Some(conversation_id))
+}
+
+/// Cleans up after a message that was not sent at all.
+fn settle_withdrawn(
+    view: &WeakEntity<ConversationView>,
+    app: &Entity<AppState>,
+    id: &str,
+    cx: &mut impl AppContext,
+) {
+    app.update(cx, |state, cx| state.end_outbox_compose(id, false, cx));
+    view.update(cx, |this, cx| this.drop_pending(id, cx)).ok();
 }
 
 enum NewChatResult {
@@ -327,11 +367,86 @@ impl ConversationView {
         });
     }
     pub(super) fn delete_pending(&mut self, key: &str, cx: &mut Context<Self>) {
+        self.discard_outbox_row(key, cx);
+        self.drop_pending(key, cx);
+    }
+    /// Takes the unsent row off the screen.
+    fn drop_pending(&mut self, key: &str, cx: &mut Context<Self>) {
+        if !self.pending.iter().any(|row| row.key == key) {
+            return;
+        }
         self.pending.retain(|row| row.key != key);
         self.pending_outgoing.remove(key);
         self.appear_tracker.discard(key);
-        self.discard_outbox_row(key, cx);
         self.rebuild(false, cx);
+    }
+    /// Holds a new message back for the "Undo send" delay and redraws once that is over.
+    fn hold_send(&self, id: &str, conversation_id: &str, cx: &mut Context<Self>) -> Option<Held> {
+        let holds = self.app.read(cx).send_holds.clone();
+        let delay = send_hold::current(cx).delay();
+        let held = holds.hold(id, conversation_id, delay)?;
+        let id = id.to_owned();
+        cx.spawn(async move |this, cx| {
+            holds.ended(&id).await;
+            this.update(cx, |_, cx| cx.notify()).ok();
+        })
+        .detach();
+        Some((Arc::new(held), delay))
+    }
+    /// Takes back a message that still waits out its "Undo send" delay: it is not sent, and
+    /// what it held goes back into the box it was written in.
+    pub(super) fn undo_send(&mut self, key: &str, window: &mut Window, cx: &mut Context<Self>) {
+        // Read before the row goes. Without it there is nothing to give back, so it is sent.
+        let Some(outgoing) = self.pending_outgoing.get(key).cloned() else {
+            return;
+        };
+        let reply_root = self
+            .pending
+            .iter()
+            .find(|row| row.key == key)
+            .and_then(|row| row.reply_root.clone());
+        if !self.app.read(cx).send_holds.withdraw(key) {
+            // Too late: it is on its way.
+            cx.notify();
+            return;
+        }
+        self.delete_pending(key, cx);
+        self.app
+            .update(cx, |state, cx| state.end_outbox_compose(key, false, cx));
+        self.take_back(&outgoing, reply_root.as_deref(), window, cx);
+    }
+    fn take_back(
+        &mut self,
+        outgoing: &Outgoing,
+        reply_root: Option<&str>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let inline = self.in_feed() && self.channel_kind(cx) == ChannelKind::Posts;
+        let composer = match reply_root {
+            Some(root_id) if inline => {
+                // Opening the editor that is open already would drop the quote typed there.
+                if self.reply_root.as_deref() != Some(root_id) {
+                    self.open_reply_editor(root_id.to_owned(), None, window, cx);
+                }
+                self.reply_composer
+                    .clone()
+                    .unwrap_or_else(|| self.composer.clone())
+            }
+            Some(root_id) if self.in_feed() => {
+                self.open_reply_editor(root_id.to_owned(), None, window, cx);
+                self.composer.clone()
+            }
+            _ => {
+                self.show_main_composer(cx);
+                self.composer.clone()
+            }
+        };
+        composer.update(cx, |composer, cx| {
+            composer.take_back(outgoing, window, cx);
+            composer.focus(window, cx);
+        });
+        cx.notify();
     }
     pub(super) fn send(&mut self, outgoing: Outgoing, window: &mut Window, cx: &mut Context<Self>) {
         let typed = self
@@ -343,7 +458,7 @@ impl ConversationView {
             self.appear_tracker.launch_from(typed);
         }
         self.leave_detached(cx);
-        self.send_as(new_outbox_id(), outgoing, None, window, cx);
+        self.send_as(new_outbox_id(), outgoing, None, true, window, cx);
     }
     pub(super) fn send_in_thread(
         &mut self,
@@ -352,13 +467,14 @@ impl ConversationView {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.send_as(new_outbox_id(), outgoing, Some(root_id), window, cx);
+        self.send_as(new_outbox_id(), outgoing, Some(root_id), true, window, cx);
     }
     pub(super) fn send_as(
         &mut self,
         id: String,
         outgoing: Outgoing,
         reply_root: Option<String>,
+        undoable: bool,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -378,7 +494,10 @@ impl ConversationView {
             && self.outbox_route(reply_root.clone()) == (OutboxTarget::Flat, None)
         {
             let chat_id = current.selection.conversation_id().to_owned();
-            self.send_demo_echo(id, chat_id, outgoing, cx);
+            let held = undoable
+                .then(|| self.hold_send(&id, &chat_id, cx))
+                .flatten();
+            self.send_demo_echo(id, chat_id, outgoing, held, cx);
             effects::play_send_sound(&self.app, cx);
             return;
         }
@@ -416,16 +535,19 @@ impl ConversationView {
         effects::play_send_sound(&self.app, cx);
         self.app
             .update(cx, |state, _| state.begin_outbox_compose(id.clone()));
-        if let Some(record) = outbox_record(
+        // Stored before the delay: should the app die in it, the next start sends the row.
+        let stored = outbox_record(
             &id,
             &conversation_id,
             target,
             thread_root_id.as_deref(),
             &outgoing,
             created_at,
-        ) {
-            store.put_outbox(&record).ok();
-        }
+        )
+        .is_some_and(|record| store.put_outbox(&record).is_ok());
+        let held = undoable
+            .then(|| self.hold_send(&id, &conversation_id, cx))
+            .flatten();
         self.notice = None;
         self.rebuild(false, cx);
         if self.in_feed() {
@@ -456,21 +578,31 @@ impl ConversationView {
             let refresh_session = session.clone();
             let refresh_store = store.clone();
             let refresh_conversation = conversation_id.clone();
+            let (waiting, send_id) = (held.clone(), id.clone());
             let receiver = runtime::spawn(async move {
-                deliver_personal(
-                    &session,
-                    &store,
-                    &conversation_id,
-                    target,
-                    &outgoing_for_send,
+                let conversation_id =
+                    wait_to_send(waiting, &store, &send_id, stored, conversation_id).await?;
+                Some(
+                    deliver_personal(
+                        &session,
+                        &store,
+                        &conversation_id,
+                        target,
+                        &outgoing_for_send,
+                    )
+                    .await,
                 )
-                .await
             });
             let (app, conversation) = (self.app.clone(), refresh_conversation.clone());
             cx.spawn_in(window, async move |this, cx| {
-                let result = receiver.await;
+                let Some(result) = receiver.await.transpose() else {
+                    settle_withdrawn(&this, &app, &id, cx);
+                    return;
+                };
                 let accepted = matches!(result, Ok(Ok(_)));
                 settle_send(&this, &app, &id, conversation, result, cx);
+                // Held until its row is settled: a quit waits for that, or it is sent twice.
+                drop(held);
                 if !accepted {
                     return;
                 }
@@ -498,19 +630,28 @@ impl ConversationView {
         };
 
         let (app, conversation) = (self.app.clone(), conversation_id.clone());
+        let (waiting, send_id) = (held.clone(), id.clone());
         let receiver = runtime::spawn(async move {
-            deliver(
-                &engine,
-                &conversation_id,
-                target,
-                thread_root_id.as_deref(),
-                &outgoing,
+            let conversation_id =
+                wait_to_send(waiting, &store, &send_id, stored, conversation_id).await?;
+            Some(
+                deliver(
+                    &engine,
+                    &conversation_id,
+                    target,
+                    thread_root_id.as_deref(),
+                    &outgoing,
+                )
+                .await,
             )
-            .await
         });
         cx.spawn_in(window, async move |this, cx| {
-            let result = receiver.await;
+            let Some(result) = receiver.await.transpose() else {
+                settle_withdrawn(&this, &app, &id, cx);
+                return;
+            };
             settle_send(&this, &app, &id, conversation, result, cx);
+            drop(held);
         })
         .detach();
     }
@@ -521,6 +662,7 @@ impl ConversationView {
         id: String,
         chat_id: String,
         outgoing: Outgoing,
+        held: Option<Held>,
         cx: &mut Context<Self>,
     ) {
         let created_at = after_latest(&self.app.read(cx).store, &chat_id);
@@ -531,11 +673,18 @@ impl ConversationView {
             .update(cx, |scroller, cx| scroller.scroll_to_end(cx));
         let app = self.app.clone();
         cx.spawn(async move |this, cx| {
+            if let Some((held, delay)) = &held
+                && !held.wait(cx.background_executor().timer(*delay)).await
+            {
+                settle_withdrawn(&this, &app, &id, cx);
+                return;
+            }
             cx.background_executor().timer(DEMO_SENT_AFTER).await;
             let (preview, html) = (outgoing.text(), outgoing.html());
             store_demo_message(&this, &app, &chat_id, Some(&id), cx, |chat, now| {
                 crate::demo::send_in_chat(chat, &preview, &html, now)
             });
+            drop(held);
             cx.background_executor()
                 .timer(DEMO_TYPING_AFTER - DEMO_SENT_AFTER)
                 .await;
@@ -982,13 +1131,17 @@ impl ConversationView {
             return;
         }
         self.land_opening_rows(cx);
+        let holds = self.app.read(cx).send_holds.clone();
         let key = self
             .rows
             .borrow()
             .iter()
             .flat_map(Row::messages)
             .filter(|message| {
-                message.own && !message.deleted && !message.key.starts_with(PENDING_KEY_PREFIX)
+                message.own
+                    && !message.deleted
+                    && !message.key.starts_with(PENDING_KEY_PREFIX)
+                    && !holds.is_held(&message.key)
             })
             .max_by_key(|message| message.created_at)
             .map(|message| message.key.clone());
@@ -1178,7 +1331,8 @@ impl ConversationView {
         if self.draft_active {
             self.send_new_chat(outgoing, window, cx);
         } else {
-            self.send_as(key.to_owned(), outgoing, reply_root, window, cx);
+            // A retry goes at once: the delay is for what was just written.
+            self.send_as(key.to_owned(), outgoing, reply_root, false, window, cx);
         }
     }
     pub(super) fn finish_send(
@@ -1346,12 +1500,23 @@ fn settle_outbox_row(
 mod tests {
     use std::sync::Arc;
 
+    use std::time::Duration;
+
     use chrono::Utc;
-    use gpui_kit::{AppContext as _, TestAppContext};
+    use gpui_kit::test::TestWindowExt as _;
+    use gpui_kit::{
+        AnyWindowHandle, AppContext as _, Bounds, Entity, Modifiers, Pixels, TestAppContext,
+        VisualTestContext, WindowOptions,
+    };
     use store::{OutboxRecord, OutboxState, OutboxTarget, Store};
 
-    use super::{Delivered, personal_edit_html, right_click_drops_quote, settle_outbox_row};
-    use crate::app_state::{AppState, Mode};
+    use super::super::ConversationView;
+    use super::{
+        DEMO_SENT_AFTER, Delivered, personal_edit_html, right_click_drops_quote, settle_outbox_row,
+    };
+    use crate::app_state::{AppState, Mode, Selection};
+    use crate::rows::Row;
+    use crate::views::message_row::{BUBBLE_TAGS, UNDO_SEND_TAG};
 
     #[test]
     fn personal_reply_edits_keep_one_quote_locally_and_on_the_wire() {
@@ -1520,6 +1685,215 @@ mod tests {
             left.iter()
                 .any(|row| { row.id == "withdrawn" && row.state == OutboxState::Sending })
         );
+    }
+
+    /// A demo conversation with "Undo send" at `seconds`.
+    fn undo_view(
+        cx: &mut TestAppContext,
+        seconds: &str,
+        selection: Selection,
+    ) -> (
+        Arc<Store>,
+        Entity<AppState>,
+        AnyWindowHandle,
+        Entity<ConversationView>,
+    ) {
+        cx.update(gpui_kit::init);
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        crate::demo::seed(&store);
+        store
+            .set_meta(crate::send_hold::UNDO_SEND_KEY, seconds)
+            .unwrap();
+        let opened = store.clone();
+        let (app, handle, view) = cx.update(|cx| {
+            cx.set_reduce_motion(true);
+            crate::send_hold::install(&opened, cx);
+            let app = cx.new(|_| {
+                let mut state = AppState::new(
+                    opened,
+                    Mode {
+                        demo: true,
+                        ..Default::default()
+                    },
+                );
+                state.selection = Some(selection);
+                state
+            });
+            let shown = app.clone();
+            let (handle, view) =
+                gpui_kit::open_window(WindowOptions::default(), cx, |window, cx| {
+                    cx.new(|cx| ConversationView::new(shown, window, cx))
+                })
+                .unwrap();
+            (app, handle, view)
+        });
+        cx.run_until_parked();
+        (store, app, handle.into(), view)
+    }
+
+    fn write(
+        cx: &mut TestAppContext,
+        handle: AnyWindowHandle,
+        view: &Entity<ConversationView>,
+        text: &str,
+        submit: bool,
+    ) {
+        cx.update_window(handle, |_, window, cx| {
+            let composer = view.read(cx).composer.clone();
+            composer.update(cx, |composer, cx| {
+                composer.set_text(text, window, cx);
+                if submit {
+                    composer.submit_current(window, cx);
+                }
+            });
+        })
+        .unwrap();
+        cx.run_until_parked();
+    }
+
+    fn written(cx: &mut TestAppContext, view: &Entity<ConversationView>) -> Option<String> {
+        cx.update(|cx| {
+            let composer = view.read(cx).composer.clone();
+            composer.read(cx).unsent(cx).map(|unsent| unsent.text())
+        })
+    }
+
+    /// Draws a frame and returns where the waiting message, its bubble and its link are.
+    fn waiting_message(
+        cx: &mut TestAppContext,
+        handle: AnyWindowHandle,
+        view: &Entity<ConversationView>,
+    ) -> (String, usize) {
+        cx.update_window(handle, |_, window, cx| window.render_frame(cx))
+            .unwrap();
+        cx.update(|cx| {
+            let view = view.read(cx);
+            let key = view.pending[0].key.clone();
+            let index = view
+                .rows
+                .borrow()
+                .iter()
+                .position(|row| matches!(row, Row::Message(message) if message.key == key))
+                .expect("the waiting message has a row");
+            (key, index)
+        })
+    }
+
+    fn bounds(
+        cx: &mut TestAppContext,
+        handle: AnyWindowHandle,
+        selector: String,
+    ) -> Option<Bounds<Pixels>> {
+        VisualTestContext::from_window(handle, cx)
+            .debug_bounds(Box::leak(selector.into_boxed_str()))
+    }
+
+    #[gpui_kit::test]
+    fn undo_gives_the_message_back_and_never_sends_it(cx: &mut TestAppContext) {
+        let chat = "19:undo-test".to_owned();
+        let (store, app, handle, view) = undo_view(cx, "5", Selection::Chat(chat.clone()));
+        write(cx, handle, &view, "first", true);
+        let (key, index) = waiting_message(cx, handle, &view);
+        assert!(cx.update(|cx| app.read(cx).send_holds.is_held(&key)));
+
+        let link = bounds(cx, handle, format!("{UNDO_SEND_TAG}/{index}")).expect("an Undo link");
+        VisualTestContext::from_window(handle, cx).simulate_click(link.center(), Modifiers::none());
+        cx.run_until_parked();
+        assert!(cx.update(|cx| view.read(cx).pending.is_empty()));
+        assert_eq!(written(cx, &view).as_deref(), Some("first"));
+
+        // Writing begun since is kept, behind the message taken back.
+        write(cx, handle, &view, "second", true);
+        let (key, _) = waiting_message(cx, handle, &view);
+        write(cx, handle, &view, "third", false);
+        cx.update_window(handle, |_, window, cx| {
+            view.update(cx, |view, cx| view.undo_send(&key, window, cx))
+        })
+        .unwrap();
+        assert_eq!(written(cx, &view).as_deref(), Some("second\nthird"));
+
+        cx.executor().advance_clock(Duration::from_secs(30));
+        cx.run_until_parked();
+        assert!(cx.update(|cx| app.read(cx).send_holds.is_idle()));
+        assert!(store.messages(&chat, None, 10).unwrap().is_empty());
+    }
+
+    #[gpui_kit::test]
+    fn a_held_message_goes_out_after_the_delay(cx: &mut TestAppContext) {
+        for (seconds, delay) in [("0", 0), ("5", 5)] {
+            let selection = crate::demo::first_selection();
+            let Selection::Chat(chat) = selection.clone() else {
+                panic!("the demo opens a chat");
+            };
+            let (store, app, handle, view) = undo_view(cx, seconds, selection);
+            let sent = |store: &Store| {
+                let messages = store.messages(&chat, None, 500).unwrap();
+                messages
+                    .iter()
+                    .any(|message| message.body_html.contains("held for a while"))
+            };
+            write(cx, handle, &view, "held for a while", true);
+            assert_eq!(
+                cx.update(|cx| app.read(cx).send_holds.is_idle()),
+                delay == 0
+            );
+            if delay > 0 {
+                cx.executor().advance_clock(Duration::from_secs(delay - 1));
+                cx.run_until_parked();
+                assert!(!sent(&store));
+                cx.executor().advance_clock(Duration::from_secs(1));
+                cx.run_until_parked();
+            }
+            cx.executor().advance_clock(DEMO_SENT_AFTER);
+            cx.run_until_parked();
+            assert!(sent(&store), "with a delay of {seconds} s");
+            assert!(cx.update(|cx| app.read(cx).send_holds.is_idle()));
+        }
+    }
+
+    #[gpui_kit::test]
+    fn the_undo_link_takes_no_room_from_the_message(cx: &mut TestAppContext) {
+        let chat = Selection::Chat("19:undo-test".to_owned());
+        let (_, app, handle, view) = undo_view(cx, "5", chat);
+        write(cx, handle, &view, "first", true);
+        let (key, index) = waiting_message(cx, handle, &view);
+        let bubble = BUBBLE_TAGS[index].to_owned();
+        let link = format!("{UNDO_SEND_TAG}/{index}");
+        let held = bounds(cx, handle, bubble.clone()).expect("a bubble");
+        let undo = bounds(cx, handle, link.clone()).expect("an Undo link");
+        assert!(undo.right() <= held.left(), "beside the bubble: {undo:?}");
+
+        cx.update_window(handle, |_, window, cx| {
+            assert!(app.read(cx).send_holds.claim(&key));
+            window.render_frame(cx);
+        })
+        .unwrap();
+        assert!(bounds(cx, handle, link).is_none());
+        assert_eq!(bounds(cx, handle, bubble), Some(held));
+    }
+
+    #[gpui_kit::test]
+    fn both_bubble_styles_lay_a_message_out_the_same(cx: &mut TestAppContext) {
+        use app_widgets::chat_look::{self, BubbleStyle};
+
+        use crate::views::bubble_tail::BUBBLE_TAIL_TAG;
+
+        let chat = Selection::Chat("19:undo-test".to_owned());
+        let (store, _, handle, view) = undo_view(cx, "5", chat);
+        write(cx, handle, &view, "first", true);
+        let (_, index) = waiting_message(cx, handle, &view);
+        let bubble = BUBBLE_TAGS[index].to_owned();
+        let teams = bounds(cx, handle, bubble.clone()).expect("a bubble");
+        assert!(bounds(cx, handle, BUBBLE_TAIL_TAG.to_owned()).is_none());
+
+        cx.update_window(handle, |_, window, cx| {
+            chat_look::install(&store, None, cx);
+            chat_look::set_bubble_style(BubbleStyle::Ios, &store, cx);
+            window.render_frame(cx);
+        })
+        .unwrap();
+        assert_eq!(bounds(cx, handle, bubble), Some(teams));
+        assert!(bounds(cx, handle, BUBBLE_TAIL_TAG.to_owned()).is_some());
     }
 
     #[test]

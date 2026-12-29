@@ -545,7 +545,12 @@ fn settings_more_menu(
             PopupMenuItem::new(tr("status_menu.switch_account"))
                 .icon(menu_icon(IconName::LogOut).text_color(theme::red_soft()))
                 .on_click(move |_, _, cx| {
-                    switch_account_app.update(cx, |state, cx| state.switch_account(cx));
+                    // The switch may end in another account, which removes this one's outbox.
+                    let app = switch_account_app.clone();
+                    super::app_hooks::after_held_sends(
+                        move |cx| app.update(cx, |state, cx| state.switch_account(cx)),
+                        cx,
+                    );
                 }),
         )
     };

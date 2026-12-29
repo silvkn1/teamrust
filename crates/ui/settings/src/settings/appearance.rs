@@ -1,3 +1,4 @@
+use app_widgets::chat_look::{self, BubbleStyle, ChatBackground};
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
 use gpui_kit::*;
@@ -13,6 +14,8 @@ use crate::views::settings_rows::{
     Choice, ROW_INSET, caption, control_row, radio, select_with_width, titled, toggle_row,
 };
 use app_base::ui_locale::LocalePreference;
+use std::sync::Arc;
+use store::Store;
 
 const TILE_WIDTH: f32 = 168.;
 const TILE_PADDING: f32 = 8.;
@@ -142,9 +145,100 @@ pub fn render(app: &Entity<AppState>, cx: &App) -> Div {
             scheme_detail,
             scheme_tiles,
         ))
+        .child(caption(tr("settings.caption.chat_background")))
+        .child(background_group(app, cx))
+        .child(bubble_row(app, cx))
         .child(caption(tr("settings.caption.motion")))
         .child(speed_row(app, cx))
         .child(celebration_row(app, cx))
+}
+
+fn background_group(app: &Entity<AppState>, cx: &App) -> Div {
+    let current = chat_look::current(cx).background;
+    let dark = theme::palette().shade.is_dark();
+    let detail = chat_look::problem(cx).map_or_else(
+        || tr("settings.appearance.background_detail"),
+        |problem| problem.message(),
+    );
+    let tiles = ChatBackground::ALL.into_iter().map(|choice| {
+        let app = app.clone();
+        let preview = preview_frame(theme::surface());
+        let preview = if let Some((top, bottom)) = choice.gradient(dark) {
+            preview.bg(linear_gradient(
+                180.,
+                linear_color_stop(theme::color(top), 0.),
+                linear_color_stop(theme::color(bottom), 1.),
+            ))
+        } else if let Some(photo) = chat_look::photo(cx).filter(|_| choice == ChatBackground::Photo)
+        {
+            preview.child(
+                img(ImageSource::Render(photo))
+                    .size_full()
+                    .object_fit(ObjectFit::Cover),
+            )
+        } else {
+            preview.shadow_xs()
+        };
+        tile(
+            SharedString::from(format!("settings-chat-background-{}", choice.key())),
+            choice.label().into(),
+            choice == current,
+            preview,
+        )
+        .on_click(move |_, _, cx| {
+            let store = app.read(cx).store.clone();
+            if choice == ChatBackground::Photo {
+                pick_photo(store, cx);
+            } else {
+                chat_look::set_background(choice, &store, cx);
+            }
+        })
+    });
+    choice_group(tr("settings.appearance.background"), detail, tiles)
+}
+
+fn pick_photo(store: Arc<Store>, cx: &mut App) {
+    let receiver = cx.prompt_for_paths(PathPromptOptions {
+        files: true,
+        directories: false,
+        multiple: false,
+        prompt: None,
+    });
+    cx.spawn(async move |cx| {
+        let Ok(Ok(Some(paths))) = receiver.await else {
+            return;
+        };
+        let Some(path) = paths.into_iter().next() else {
+            return;
+        };
+        cx.update(|cx| chat_look::choose_photo(path, store, cx));
+    })
+    .detach();
+}
+
+fn bubble_row(app: &Entity<AppState>, cx: &App) -> impl IntoElement {
+    let current = chat_look::current(cx).bubble_style;
+    let choices = BubbleStyle::ALL
+        .into_iter()
+        .map(|style| {
+            let app = app.clone();
+            Choice::new(style.label(), style == current, move |cx| {
+                let store = app.read(cx).store.clone();
+                chat_look::set_bubble_style(style, &store, cx);
+            })
+        })
+        .collect();
+    control_row(
+        tr("settings.appearance.bubble_style"),
+        tr("settings.appearance.bubble_style_detail"),
+        select_with_width(
+            "settings-bubble-style",
+            current.label(),
+            THEME_SELECT_WIDTH,
+            false,
+            choices,
+        ),
+    )
 }
 
 fn speed_row(app: &Entity<AppState>, cx: &App) -> impl IntoElement {

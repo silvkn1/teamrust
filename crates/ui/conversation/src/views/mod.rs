@@ -1,9 +1,11 @@
 pub mod attachments;
 pub mod bubble_motion;
+pub mod bubble_tail;
 pub mod call_card;
 pub mod call_controls;
 pub mod call_notice;
 pub mod celebration;
+pub mod chat_background;
 pub mod chat_members;
 pub mod chat_pop_out;
 pub mod conversation;
@@ -46,3 +48,5 @@ pub(crate) use app_ui_kit::{
 };
 pub(crate) use app_viewers::views::{image_menu, image_viewer_host, text_viewer};
 pub(crate) use app_widgets::views::{app_hooks, avatar, proposal_parts, shortcuts};
+#[cfg(test)]
+mod still_tests;

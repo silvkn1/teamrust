@@ -43,9 +43,7 @@ impl MessageScrollerState {
         list_state.set_scroll_handler(move |_, _, cx| {
             let weak_state = weak_state.clone();
 
-            cx.defer(move |cx| {
-                let _ = weak_state.update(cx, |_, cx| cx.notify());
-            });
+            cx.defer(move |cx| cx.notify_moved(weak_state.entity_id()));
         });
 
         Self {

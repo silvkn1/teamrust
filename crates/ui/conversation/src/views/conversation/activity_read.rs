@@ -199,6 +199,7 @@ mod tests {
                 confirm_sign_out: |_, _, _| {},
                 quit_would_ask: |_| false,
                 request_quit: |_| {},
+                after_held_sends: |then, cx| then(cx),
             });
             let marks = marks.clone();
             cx.observe(&activity, move |activity, cx| {

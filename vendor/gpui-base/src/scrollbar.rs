@@ -1342,7 +1342,7 @@ impl Element for Scrollbar {
         );
         let visibility = inner.visibility.sample(now);
         if visibility.running {
-            window.request_animation_frame();
+            window.request_moved_frame();
         }
 
         if !is_hovered && !is_dragging {
@@ -1473,7 +1473,7 @@ impl Element for Scrollbar {
             state.set(updated);
             thumb_width = animated_width;
             if running {
-                window.request_animation_frame();
+                window.request_moved_frame();
             }
 
             let origin = if is_vertical {

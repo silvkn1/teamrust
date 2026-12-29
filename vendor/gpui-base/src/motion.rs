@@ -355,7 +355,7 @@ where
         )
     };
     if matches!(status, MotionStatus::Delayed | MotionStatus::Running) {
-        window.request_animation_frame();
+        window.request_moved_frame();
     }
     MotionValue { value, status }
 }
@@ -401,7 +401,7 @@ where
         MotionPhase::After => MotionStatus::Finished,
     };
     if matches!(status, MotionStatus::Delayed | MotionStatus::Running) {
-        window.request_animation_frame();
+        window.request_moved_frame();
     }
     MotionValue {
         value: keyframes.sample(sample.directed_progress),
@@ -648,7 +648,7 @@ where
         state.target = target_position;
         state.updated_at = now;
     });
-    window.request_animation_frame();
+    window.request_moved_frame();
     target.resolve(stepped.position)
 }
 

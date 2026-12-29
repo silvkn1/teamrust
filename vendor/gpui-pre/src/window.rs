@@ -123,6 +123,10 @@ struct WindowInvalidatorInner {
     #[cfg(feature = "profiler")]
     pub window_id: WindowId,
     pub dirty: bool,
+    /// Something other than a move was notified since the last frame.
+    pub changed: bool,
+    /// A move was notified since the last frame.
+    pub moved: bool,
     pub draw_phase: DrawPhase,
     pub dirty_views: FxHashSet<EntityId>,
     pub update_count: usize,
@@ -164,6 +168,8 @@ impl WindowInvalidator {
                 #[cfg(feature = "profiler")]
                 window_id,
                 dirty: true,
+                changed: true,
+                moved: false,
                 draw_phase: DrawPhase::None,
                 dirty_views: FxHashSet::default(),
                 update_count: 0,
@@ -201,6 +207,22 @@ impl WindowInvalidator {
         }
     }
 
+    pub fn set_changed(&self) {
+        self.inner.borrow_mut().changed = true;
+    }
+
+    pub fn set_moved(&self) {
+        self.inner.borrow_mut().moved = true;
+    }
+
+    /// Whether a move and nothing else asks for this frame. A frame drawn for another reason,
+    /// such as an exposed window, is not a move.
+    fn take_only_moved(&self) -> bool {
+        let mut inner = self.inner.borrow_mut();
+        let changed = mem::take(&mut inner.changed);
+        mem::take(&mut inner.moved) && !changed
+    }
+
     pub fn is_dirty(&self) -> bool {
         self.inner.borrow().dirty
     }
@@ -210,6 +232,7 @@ impl WindowInvalidator {
         let became_dirty = dirty && !inner.dirty;
         inner.dirty = dirty;
         if dirty {
+            inner.changed = true;
             inner.update_count += 1;
         }
         #[cfg(feature = "profiler")]
@@ -985,6 +1008,7 @@ pub(crate) struct DeferredDraw {
     rem_size: Pixels,
     element: Option<AnyElement>,
     absolute_offset: Point<Pixels>,
+    inside_still: bool,
     prepaint_range: Range<PrepaintStateIndex>,
     paint_range: Range<PaintIndex>,
 }
@@ -1033,6 +1057,7 @@ pub(crate) struct PaintIndex {
     mouse_listeners_index: usize,
     input_handlers_index: usize,
     cursor_styles_index: usize,
+    window_control_hitboxes_index: usize,
     accessed_element_states_index: usize,
     tab_handle_index: usize,
     line_layout_index: LineLayoutIndex,
@@ -1356,6 +1381,12 @@ pub struct Window {
     long_press_timer: Option<Task<()>>,
     long_press_capture: Option<EntityId>,
     pub(crate) refreshing: bool,
+    /// This frame was asked for with [`App::notify_moved`] alone.
+    pub(crate) only_moved: bool,
+    /// How many frames were drawn, with this one.
+    pub(crate) drawn_frames: u64,
+    /// A [`still`](crate::still) element, or a menu opened from one, is being drawn.
+    pub(crate) inside_still: bool,
     pub(crate) activation_observers: SubscriberSet<(), AnyObserver>,
     pub(crate) focus: Option<FocusId>,
     focus_enabled: bool,
@@ -2250,6 +2281,9 @@ impl Window {
             long_press_timer: None,
             long_press_capture: None,
             refreshing: false,
+            only_moved: false,
+            drawn_frames: 0,
+            inside_still: false,
             activation_observers: SubscriberSet::new(),
             focus: None,
             focus_enabled: true,
@@ -2795,6 +2829,17 @@ impl Window {
     pub fn request_animation_frame(&self) {
         let entity = self.current_view();
         self.on_next_frame(move |_, cx| cx.notify(entity));
+    }
+
+    /// [`Self::request_animation_frame`] for an animation of what the current view draws outside its
+    /// [`still`](crate::still) elements. Do not hand an animated value to one of them. Inside a
+    /// [`still`](crate::still) element it is the same as that. See [`App::notify_moved`].
+    pub fn request_moved_frame(&self) {
+        if self.inside_still {
+            return self.request_animation_frame();
+        }
+        let entity = self.current_view();
+        self.on_next_frame(move |_, cx| cx.notify_moved(entity));
     }
 
     /// Runs all callbacks scheduled via [`Self::on_next_frame`], returning how many ran.
@@ -3687,6 +3732,8 @@ impl Window {
             // Views cached while no tree was built have no nodes to copy.
             self.refreshing = true;
         }
+        self.drawn_frames += 1;
+        self.only_moved = self.invalidator.take_only_moved() && !self.refreshing;
 
         let _inspector_width: Pixels = rems(30.0).to_pixels(self.rem_size());
         let root_size = {
@@ -3910,6 +3957,7 @@ impl Window {
                     )
                 };
                 self.next_frame.dispatch_tree.set_active_node(parent_node);
+                self.inside_still = self.next_frame.deferred_draws[deferred_draw_ix].inside_still;
 
                 let prepaint_start = self.prepaint_index();
                 if let Some(mut element) = element {
@@ -3927,6 +3975,7 @@ impl Window {
                 let prepaint_end = self.prepaint_index();
                 self.next_frame.deferred_draws[deferred_draw_ix].prepaint_range =
                     prepaint_start..prepaint_end;
+                self.inside_still = false;
             }
 
             self.element_id_stack.clear();
@@ -3953,6 +4002,7 @@ impl Window {
             self.next_frame
                 .dispatch_tree
                 .set_active_node(deferred_draw.parent_node);
+            self.inside_still = deferred_draw.inside_still;
 
             let paint_start = self.paint_index();
             let content_mask = deferred_draw.content_mask;
@@ -3970,6 +4020,7 @@ impl Window {
             let paint_end = self.paint_index();
             deferred_draw.paint_range = paint_start..paint_end;
         }
+        self.inside_still = false;
         self.next_frame.deferred_draws = deferred_draws;
         self.element_id_stack.clear();
     }
@@ -4042,6 +4093,7 @@ impl Window {
                     priority: deferred_draw.priority,
                     element: None,
                     absolute_offset: deferred_draw.absolute_offset,
+                    inside_still: deferred_draw.inside_still,
                     prepaint_range: deferred_draw.prepaint_range.clone(),
                     paint_range: deferred_draw.paint_range.clone(),
                 }),
@@ -4056,6 +4108,7 @@ impl Window {
             mouse_listeners_index: self.next_frame.mouse_listeners.len(),
             input_handlers_index: self.next_frame.input_handlers.len(),
             cursor_styles_index: self.next_frame.cursor_styles.len(),
+            window_control_hitboxes_index: self.next_frame.window_control_hitboxes.len(),
             accessed_element_states_index: self.next_frame.accessed_element_states.len(),
             tab_handle_index: self.next_frame.tab_stops.paint_index(),
             line_layout_index: self.text_system.layout_index(),
@@ -4074,6 +4127,12 @@ impl Window {
         self.next_frame.cursor_styles.extend(
             self.rendered_frame.cursor_styles
                 [range.start.cursor_styles_index..range.end.cursor_styles_index]
+                .iter()
+                .cloned(),
+        );
+        self.next_frame.window_control_hitboxes.extend(
+            self.rendered_frame.window_control_hitboxes[range.start.window_control_hitboxes_index
+                ..range.end.window_control_hitboxes_index]
                 .iter()
                 .cloned(),
         );
@@ -4556,6 +4615,7 @@ impl Window {
             priority,
             element: Some(element),
             absolute_offset,
+            inside_still: self.inside_still,
             prepaint_range: PrepaintStateIndex::default()..PrepaintStateIndex::default(),
             paint_range: PaintIndex::default()..PaintIndex::default(),
         });
@@ -5362,6 +5422,18 @@ impl Window {
         };
         self.next_frame.hitboxes.push(hitbox.clone());
         hitbox
+    }
+
+    /// Whether the last frame was asked for as a move alone. See [`App::notify_moved`].
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn drew_only_a_move(&self) -> bool {
+        self.only_moved
+    }
+
+    /// How many window buttons and drag areas the last frame has.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn window_control_count(&self) -> usize {
+        self.rendered_frame.window_control_hitboxes.len()
     }
 
     /// Set a hitbox which will act as a control area of the platform window.

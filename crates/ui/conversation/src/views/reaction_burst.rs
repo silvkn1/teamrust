@@ -76,7 +76,7 @@ pub fn burst_layer(burst: &Burst, emoji: impl Fn(f32) -> AnyElement) -> impl Int
             if copies.is_empty() || !bounds.intersects(&window.content_mask().bounds) {
                 return;
             }
-            window.request_animation_frame();
+            window.request_moved_frame();
             for (offset, mut copy) in copies {
                 let size = copy.layout_as_root(AvailableSpace::min_size(), window, cx);
                 let middle = point(size.width / 2., size.height / 2.);

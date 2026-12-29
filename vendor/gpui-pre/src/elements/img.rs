@@ -384,7 +384,7 @@ impl Element for Img {
                                 && window.is_window_active()
                                 && !cx.reduce_motion()
                             {
-                                window.request_animation_frame();
+                                window.request_moved_frame();
                             }
                         }
                         Some(_err) => {

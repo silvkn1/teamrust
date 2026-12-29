@@ -617,6 +617,11 @@ impl AttachmentTray {
 
     pub fn restore(&mut self, images: &[OutgoingImage], files: &[OutgoingFile]) -> Vec<u64> {
         self.clear();
+        self.append(images, files)
+    }
+
+    /// Adds what a message carried to what the tray holds. Returns the ids of its images.
+    pub fn append(&mut self, images: &[OutgoingImage], files: &[OutgoingFile]) -> Vec<u64> {
         let image_ids = images
             .iter()
             .map(|image| match image {

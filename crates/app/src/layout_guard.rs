@@ -10,6 +10,9 @@ const SCAN_ALLOWLIST: &[(&str, &str)] = &[
     ("views/conversation.rs", ".bottom(px(-1.))"),
     // The typing dots hop by two pixels inside their bubble.
     ("views/conversation.rs", ".top(px(-TYPING_DOT_RISE * wave))"),
+    // The tail of an iOS bubble reaches past its side on purpose and takes no room.
+    ("views/bubble_tail.rs", ".right(px(-TAIL_OUT))"),
+    ("views/bubble_tail.rs", ".left(px(-TAIL_OUT))"),
 ];
 
 fn source_roots() -> Vec<PathBuf> {

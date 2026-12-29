@@ -345,11 +345,13 @@ pub(super) fn sync_focused_input_registry(
     let state = state.into();
     let focused = state.focus_handle(cx).is_focused(window);
     WindowState::try_update(window, cx, |root, _, cx| {
-        if focused {
-            root.focused_input = Some(state.clone());
-        } else if root.focused_input.as_ref() == Some(&state) {
-            root.focused_input = None;
+        let registered = root.focused_input.as_ref() == Some(&state);
+        // Runs in every draw of the input: a notify without a change would ask for a whole
+        // redraw in every frame.
+        if focused == registered {
+            return;
         }
+        root.focused_input = focused.then(|| state.clone());
         cx.notify();
     });
 }

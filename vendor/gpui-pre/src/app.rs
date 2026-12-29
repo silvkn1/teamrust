@@ -816,6 +816,7 @@ pub struct App {
 
     // below is plain data, the drop order is insignificant here
     pub(crate) pending_notifications: FxHashSet<EntityId>,
+    notifying_moved: bool,
     pub(crate) pending_global_notifications: TypeIdHashSet,
     pub(crate) restart_path: Option<PathBuf>,
     pub(crate) restart_arguments: Vec<OsString>,
@@ -914,6 +915,7 @@ impl App {
                 global_action_listeners: Default::default(),
                 pending_effects: VecDeque::new(),
                 pending_notifications: FxHashSet::default(),
+                notifying_moved: false,
                 pending_global_notifications: Default::default(),
                 observers: SubscriberSet::new(),
                 tracked_entities: FxHashMap::default(),
@@ -2957,12 +2959,26 @@ impl App {
             }
         } else {
             for invalidator in &live_invalidators {
+                if self.notifying_moved {
+                    invalidator.set_moved();
+                } else {
+                    invalidator.set_changed();
+                }
                 invalidator.invalidate_view(entity_id, self);
             }
         }
 
         self.window_invalidators_by_entity
             .insert(entity_id, window_invalidators);
+    }
+
+    /// [`Self::notify`] for a change that only moves or fades something the view draws, as
+    /// scrolling and animations do. A frame with no other change takes over what
+    /// [`still`](crate::still) elements drew before.
+    pub fn notify_moved(&mut self, entity_id: EntityId) {
+        let outer = std::mem::replace(&mut self.notifying_moved, true);
+        self.notify(entity_id);
+        self.notifying_moved = outer;
     }
 
     /// Returns the name for this [`App`].

@@ -3,6 +3,7 @@
 pub mod active_appearance;
 pub mod active_locale;
 pub mod app_lock;
+pub mod chat_look;
 pub mod effects;
 pub mod i18n;
 pub mod keyboard_layout;

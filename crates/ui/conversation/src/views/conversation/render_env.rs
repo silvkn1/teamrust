@@ -229,7 +229,24 @@ impl RenderEnv {
             })
         });
         self.request_missing_media(message, cx);
+        // Not sent yet: it can be taken back, and nothing else can be done with it.
+        let held = self.app.read(cx).send_holds.is_held(&message.key);
+        let undo = held.then(|| {
+            let (view, key, handle) = (view.clone(), message.key.clone(), window.window_handle());
+            boxed(move |cx| {
+                let (view, key) = (view.clone(), key.clone());
+                cx.defer(move |cx| {
+                    handle
+                        .update(cx, move |_, window, cx| {
+                            view.update(cx, |this, cx| this.undo_send(&key, window, cx))
+                                .ok();
+                        })
+                        .ok();
+                });
+            })
+        });
         let is_real = !self.drafting
+            && !held
             && !message.key.starts_with(PENDING_KEY_PREFIX)
             && scheduled.is_none()
             && message.call.is_none();
@@ -249,6 +266,7 @@ impl RenderEnv {
                     retry,
                     delete,
                     send_now: None,
+                    undo,
                 },
                 None,
                 hovered,

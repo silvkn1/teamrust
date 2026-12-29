@@ -92,7 +92,68 @@ fn code_block_id(html: &str, index: usize) -> uuid::Uuid {
     uuid::Uuid::from_u64_pair(high, hasher.finish())
 }
 
+/// The mentions of `from`, found again where its text starts at `shift` in `into`.
+fn moved_mentions(
+    mentions: &[MentionInput],
+    from: &Draft,
+    into: &Draft,
+    shift: usize,
+) -> Vec<MentionInput> {
+    let mut cursor = 0;
+    mentions
+        .iter()
+        .filter_map(|mention| {
+            let range = mention.draft_range(from, cursor)?;
+            cursor = range.end;
+            let moved = mention.clone().at_offset(into, shift + range.start);
+            Some(moved.unwrap_or_else(|| mention.clone().without_occurrence()))
+        })
+        .collect()
+}
+
 impl Outgoing {
+    /// This message with `later` written below it, so that taking a message back loses neither.
+    /// Where the two disagree, `later` wins.
+    pub fn in_front_of(self, later: Outgoing) -> Outgoing {
+        let empty = |draft: &Draft| draft.text().trim().is_empty();
+        let draft = if empty(&later.draft) {
+            self.draft.clone()
+        } else if empty(&self.draft) {
+            later.draft.clone()
+        } else {
+            let mut lines = self.draft.to_lines();
+            lines.extend(later.draft.to_lines());
+            Draft::from_lines(&lines)
+        };
+        let mut mentions = Vec::new();
+        if !empty(&self.draft) {
+            mentions.extend(moved_mentions(&self.mentions, &self.draft, &draft, 0));
+        }
+        if !empty(&later.draft) {
+            let shift = draft.text().len().saturating_sub(later.draft.text().len());
+            mentions.extend(moved_mentions(&later.mentions, &later.draft, &draft, shift));
+        }
+        let mut images = self.images;
+        images.extend(later.images);
+        let mut files = self.files;
+        files.extend(later.files);
+        Outgoing {
+            draft,
+            subject: later.subject.or(self.subject),
+            mentions,
+            reply: later.reply.or(self.reply),
+            edit: later.edit,
+            images,
+            files,
+            link_preview: later.link_preview.or(self.link_preview),
+            importance: match later.importance {
+                MessageImportance::Normal => self.importance,
+                importance => importance,
+            },
+            banner: later.banner.or(self.banner),
+        }
+    }
+
     /// Without list and quote markers, for previews.
     pub fn text(&self) -> String {
         self.draft.plain_text()
@@ -157,6 +218,67 @@ impl Outgoing {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn unsent(text: &str) -> Outgoing {
+        Outgoing {
+            draft: Draft::plain(text),
+            subject: None,
+            mentions: Vec::new(),
+            reply: None,
+            edit: None,
+            images: Vec::new(),
+            files: Vec::new(),
+            link_preview: None,
+            importance: MessageImportance::Normal,
+            banner: None,
+        }
+    }
+
+    /// A mention of the `nth` "@Dina" in the text.
+    fn dina(message: &Outgoing, nth: usize) -> MentionInput {
+        let offset = message.draft.text().match_indices("@Dina").nth(nth);
+        MentionInput::user("demo-dina", "Dina")
+            .at_offset(&message.draft, offset.map(|(at, _)| at).unwrap())
+            .unwrap()
+    }
+
+    fn mentioned(message: &Outgoing) -> Vec<usize> {
+        let mut cursor = 0;
+        message
+            .mentions
+            .iter()
+            .filter_map(|mention| {
+                let range = mention.draft_range(&message.draft, cursor)?;
+                cursor = range.end;
+                Some(range.start)
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_message_taken_back_goes_in_front_of_the_newer_text() {
+        let mut withdrawn = unsent("ask @Dina");
+        withdrawn.mentions = vec![dina(&withdrawn, 0)];
+        withdrawn.subject = Some("Old".to_owned());
+        withdrawn.importance = MessageImportance::Urgent;
+        let mut later = unsent("@Dina wrote, not @Dina");
+        later.mentions = vec![dina(&later, 1)];
+
+        let joined = withdrawn.in_front_of(later);
+
+        assert_eq!(joined.draft.text(), "ask @Dina\n@Dina wrote, not @Dina");
+        assert_eq!(mentioned(&joined), [4, 27]);
+        assert_eq!(joined.subject.as_deref(), Some("Old"));
+        assert_eq!(joined.importance, MessageImportance::Urgent);
+    }
+
+    #[test]
+    fn an_empty_side_adds_no_line() {
+        let text = |a: &str, b: &str| unsent(a).in_front_of(unsent(b)).draft.text().to_owned();
+        assert_eq!(text("sent", ""), "sent");
+        assert_eq!(text("", "typed"), "typed");
+        assert_eq!(text("sent", "  "), "sent");
+    }
 
     #[test]
     fn each_code_block_gets_its_own_teams_marker() {

@@ -7,6 +7,7 @@ use super::account::{DENSITY, ENTER_KEY, Labeled, account_select, label_of};
 use crate::app_state::AppState;
 use crate::chat_settings_actions::{ChannelPostOrder, StatusIcons};
 use crate::i18n::tr;
+use crate::send_hold::{self, UndoSend};
 use crate::theme;
 use crate::views::settings_rows::{Choice, caption, control_row, select, toggle_row};
 
@@ -31,6 +32,45 @@ const STATUS_ICONS: [Labeled<StatusIcons>; 2] = [
         value: StatusIcons::Ticks,
     },
 ];
+
+const UNDO_SEND: [Labeled<UndoSend>; 3] = [
+    Labeled {
+        label: "settings.chats.undo_send_off",
+        value: UndoSend::Off,
+    },
+    Labeled {
+        label: "settings.chats.undo_send_five",
+        value: UndoSend::FiveSeconds,
+    },
+    Labeled {
+        label: "settings.chats.undo_send_ten",
+        value: UndoSend::TenSeconds,
+    },
+];
+
+fn undo_send_row(app: &Entity<AppState>, cx: &App) -> Div {
+    let current = send_hold::current(cx);
+    let choices = UNDO_SEND
+        .iter()
+        .map(|option| {
+            let (app, value) = (app.clone(), option.value);
+            Choice::new(tr(option.label), value == current, move |cx| {
+                let store = app.read(cx).store.clone();
+                send_hold::set(value, &store, cx);
+            })
+        })
+        .collect();
+    control_row(
+        tr("settings.chats.undo_send"),
+        tr("settings.chats.undo_send_detail"),
+        select(
+            "settings-undo-send",
+            label_of(&UNDO_SEND, current),
+            false,
+            choices,
+        ),
+    )
+}
 
 fn labeled_choices<T: PartialEq + Copy + 'static>(
     app: &Entity<AppState>,
@@ -174,6 +214,7 @@ pub fn render(app: &Entity<AppState>, cx: &App) -> Div {
             settings.enter_key,
             ChatSettingChange::EnterKey,
         ))
+        .child(undo_send_row(app, cx))
         .child(
             toggle_row(
                 "settings-markdown",

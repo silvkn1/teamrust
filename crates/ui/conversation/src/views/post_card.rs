@@ -14,7 +14,7 @@ use super::link_preview::{link_preview_card, meeting_join_chip};
 use super::message_actions::{add_reaction_pill, message_toolbar};
 use super::message_row::{
     BODY_SIZE, RowActions, deleted_tombstone, delivery_note, forwarded_header, has_text,
-    on_right_click,
+    on_right_click, undo_link,
 };
 use super::profile_card::opens_profile;
 use super::reaction_pills::{PILL_HEIGHT, reaction_pills};
@@ -298,6 +298,8 @@ fn message_block(
         context_menu,
         ..
     } = actions;
+    let mut delivery = delivery;
+    let undo = delivery.undo.take();
     let note = delivery_note(row, delivery, index);
     let translation = translation_line(row, index, translation_actions.as_ref());
     let subject = row
@@ -392,6 +394,16 @@ fn message_block(
         .map(|block| on_right_click(block, &row.key, right_press, open_context, reply))
         .children(context_menu)
         .child(layout)
+        // A held post has no toolbar, so its corner is free.
+        .when_some(undo, |block, undo| {
+            block.child(
+                div()
+                    .absolute()
+                    .top(px(CARD_PADDING))
+                    .right(px(CARD_PADDING))
+                    .child(undo_link(index, undo)),
+            )
+        })
         .when_some(menu, |block, menu| {
             block.child(placed_toolbar(
                 message_toolbar(menu, cx),

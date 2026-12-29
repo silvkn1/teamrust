@@ -22,6 +22,8 @@ pub struct AppHooks {
     pub quit_would_ask: fn(&App) -> bool,
     /// Quits, or asks in the main window first.
     pub request_quit: fn(&mut App),
+    /// Runs the action once the messages held for "Undo send" are through.
+    pub after_held_sends: fn(Box<dyn FnOnce(&mut App)>, &mut App),
 }
 
 impl Global for AppHooks {}
@@ -57,6 +59,13 @@ pub fn quit_would_ask(cx: &App) -> bool {
 pub fn request_quit(cx: &mut App) {
     if let Some(hooks) = cx.try_global::<AppHooks>().copied() {
         (hooks.request_quit)(cx);
+    }
+}
+
+pub fn after_held_sends(then: impl FnOnce(&mut App) + 'static, cx: &mut App) {
+    match cx.try_global::<AppHooks>().copied() {
+        Some(hooks) => (hooks.after_held_sends)(Box::new(then), cx),
+        None => then(cx),
     }
 }
 

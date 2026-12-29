@@ -508,6 +508,7 @@ impl ConversationView {
                 retry,
                 delete: link(Self::delete_scheduled),
                 send_now: link(Self::send_scheduled_now),
+                undo: None,
             },
             menu: visible.then(|| ScheduledMenu {
                 key: row.key.clone(),

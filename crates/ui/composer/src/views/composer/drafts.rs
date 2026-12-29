@@ -129,11 +129,16 @@ impl Composer {
     }
 
     fn draft_key(&self) -> Option<String> {
+        self.stored_draft_key().filter(|_| self.editing.is_none())
+    }
+
+    /// Where the draft of this box is stored, also while an edit has taken the box.
+    fn stored_draft_key(&self) -> Option<String> {
         let id = self
             .conversation_id
             .as_deref()
             .filter(|conversation_id| !conversation_id.is_empty())
-            .filter(|_| self.editing.is_none() && !self.inline)
+            .filter(|_| !self.inline)
             .filter(|id| self.preserve_stored_draft.as_deref() != Some(*id))?;
         Some(match &self.draft_thread {
             Some(root) => format!("{id};messageid={root}"),
@@ -188,6 +193,27 @@ impl Composer {
         self.app
             .update(cx, |state, cx| state.refresh_local_previews(cx));
         saved
+    }
+
+    /// Stores the draft that waits behind an edit: leaving the chat drops the composer's copy.
+    pub(super) fn save_draft_behind_edit(&mut self, waiting: &Outgoing, cx: &mut Context<Self>) {
+        let Some(conversation_id) = self.stored_draft_key() else {
+            return;
+        };
+        let mut waiting = waiting.clone();
+        waiting.files.clear();
+        let Some(stored) = encode(&waiting) else {
+            return;
+        };
+        let record = DraftRecord {
+            conversation_id,
+            preview: draft_preview(&waiting),
+            payload: stored.payload,
+            images: stored.images,
+            updated_at: chrono::Utc::now(),
+        };
+        self.saved_images = None;
+        self.write_draft_now(DraftWrite::Full(record), cx);
     }
 
     pub fn save_draft_now(&mut self, cx: &mut Context<Self>) -> bool {

@@ -406,7 +406,7 @@ impl Element for RoomRow {
             Instant::now(),
         );
         if offset.is_some() {
-            window.request_animation_frame();
+            window.request_moved_frame();
         }
         let offset = point(px(0.), px(offset.unwrap_or(0.)));
         window.with_element_offset(offset, |window| self.child.prepaint(window, cx));
@@ -434,6 +434,8 @@ pub struct SendLook {
     pub fill: Option<Hsla>,
     pub corners: Corners<Pixels>,
     pub type_set: Typeset,
+    /// How far the bubble's tail reaches past its right edge, zero without one.
+    pub tail_room: Pixels,
     /// The layout of the bubble's text, see [`flight_text`].
     pub text: TextProbe,
 }
@@ -690,7 +692,7 @@ impl Element for FlightLayer {
             self.bubble.prepaint(window, cx);
             return None;
         };
-        window.request_animation_frame();
+        window.request_moved_frame();
         let frame = moment.frame;
         let rect = Bounds {
             origin: point(
@@ -743,7 +745,9 @@ impl Element for FlightLayer {
                 );
                 window.paint_quad(fill(rect, color.opacity(shown)).corner_radii(corners));
             }
-            let mask = ContentMask { bounds: rect };
+            let mut seen = rect;
+            seen.size.width += self.look.tail_room;
+            let mask = ContentMask { bounds: seen };
             window.with_content_mask(Some(mask), |window| self.bubble.paint(window, cx));
         });
     }
@@ -820,6 +824,7 @@ mod tests {
             flight: Flight::new(typed(), &room, Instant::now()),
             fill: Some(black()),
             corners: Corners::all(px(8.)),
+            tail_room: px(0.),
             type_set: type_set(),
             text: TextProbe::default(),
         };

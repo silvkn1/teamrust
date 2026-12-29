@@ -2,7 +2,7 @@
 //! that quits. During a call the app asks first, unless the user turned that off in
 //! the dialog; without a call it quits right away. "Hang up and quit" leaves the
 //! call the normal way, so the server drops us at once instead of after a timeout,
-//! then quits. On macOS the Dock menu, a `quit` Apple Event and log out take the same
+//! then quits. Messages held for "Undo send" go out first. On macOS the Dock menu, a `quit` Apple Event and log out take the same
 //! path through `mac_terminate`.
 
 use std::cell::Cell;
@@ -19,6 +19,7 @@ use store::Store;
 
 use crate::app_state::{AppHandle, AppState};
 use crate::quit_confirm::{load_confirm, save_confirm};
+use crate::send_hold::SendHolds;
 use crate::theme;
 use crate::views::title_bar::app_icon_image;
 
@@ -28,6 +29,9 @@ const ICON_SIZE: f32 = 56.;
 /// engine diagnostics before it quits anyway.
 const HANG_UP_WAIT: Duration = Duration::from_secs(3);
 const HANG_UP_POLL: Duration = Duration::from_millis(100);
+/// How long a quit waits for the messages held for "Undo send" to go out. What is left
+/// stays in the outbox and goes out on the next start.
+const HELD_SEND_WAIT: Duration = Duration::from_secs(5);
 
 /// Where a quit stands. Keeps a second Cmd+Q from stacking a second dialog.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -192,9 +196,72 @@ pub(crate) fn settle(cx: &mut App) {
     }
 }
 
-/// Ends a quit. A quit macOS started (Dock menu, Apple Event, log out) waits for an
-/// answer: give it, and AppKit quits. Else quit.
+/// Every loaded org.
+fn states(cx: &App) -> Vec<Entity<AppState>> {
+    match crate::loaded_orgs::handle(cx) {
+        Some(orgs) => orgs.read(cx).states(),
+        None => app_state(cx).into_iter().collect(),
+    }
+}
+
+/// Whether a message of a loaded org is not sent yet: held, on its way or failed.
+pub(crate) fn has_unsent(cx: &App) -> bool {
+    states(cx).iter().any(|state| {
+        let store = &state.read(cx).store;
+        store.sending_outbox().is_ok_and(|rows| !rows.is_empty())
+            || store
+                .failed_outbox_conversations()
+                .is_ok_and(|failed| !failed.is_empty())
+    })
+}
+
+/// The "Undo send" holds of every loaded org.
+fn send_holds(cx: &App) -> Vec<SendHolds> {
+    states(cx)
+        .iter()
+        .map(|state| state.read(cx).send_holds.clone())
+        .collect()
+}
+
+/// Whether a message still waits or is being sent after its "Undo send" delay.
+pub(crate) fn holds_sends(cx: &App) -> bool {
+    send_holds(cx).iter().any(|holds| !holds.is_idle())
+}
+
+/// Ends a quit, after the held messages have gone out.
 fn quit_now(cx: &mut App) {
+    if holds_sends(cx) {
+        set_phase(Phase::HangingUp, cx);
+    }
+    after_held_sends(end_quit, cx);
+}
+
+/// Sends the messages held for "Undo send" now and runs `then` when they are through, or
+/// after `HELD_SEND_WAIT`. At once when none is held.
+pub(crate) fn after_held_sends(then: impl FnOnce(&mut App) + 'static, cx: &mut App) {
+    if !holds_sends(cx) {
+        then(cx);
+        return;
+    }
+    let holds = send_holds(cx);
+    let started = Instant::now();
+    cx.spawn(async move |cx| {
+        loop {
+            // Each time, so that a message written while we wait does not wait either.
+            holds.iter().for_each(SendHolds::release_all);
+            if holds.iter().all(SendHolds::is_idle) || started.elapsed() >= HELD_SEND_WAIT {
+                break;
+            }
+            cx.background_executor().timer(HANG_UP_POLL).await;
+        }
+        cx.update(then);
+    })
+    .detach();
+}
+
+/// A quit macOS started (Dock menu, Apple Event, log out) waits for an answer: give
+/// it, and AppKit quits. Else quit.
+fn end_quit(cx: &mut App) {
     #[cfg(target_os = "macos")]
     if crate::mac_terminate::reply(true, cx) {
         return;
@@ -217,10 +284,11 @@ fn current_step(cx: &App) -> Step {
     step(phase(cx), state.in_call(), load_confirm(&state.store))
 }
 
-/// True when a quit now would not quit right away (question, or hang-up running).
-/// Callers that would otherwise quit themselves call [`request`] instead.
+/// True when a quit now would not quit right away (question, hang-up running, or a
+/// held message to send first). Callers that would otherwise quit themselves call
+/// [`request`] instead.
 pub fn would_ask(cx: &App) -> bool {
-    current_step(cx) != Step::QuitNow
+    current_step(cx) != Step::QuitNow || holds_sends(cx)
 }
 
 /// Quits, or during a call shows the question first, in the window `from` names.
@@ -477,6 +545,42 @@ mod tests {
         HANG_UP_WAIT, Phase, Prompt, Question, QuitFrom, Step, dialog_window, hang_up_done,
         load_confirm, save_confirm, step, waiting_answer,
     };
+
+    #[gpui_kit::test]
+    fn a_held_message_is_sent_before_the_app_quits(cx: &mut gpui_kit::TestAppContext) {
+        use std::sync::Arc;
+        use std::sync::atomic::{AtomicBool, Ordering};
+
+        use gpui_kit::AppContext as _;
+
+        use crate::app_state::{AppHandle, AppState, Mode};
+
+        let store = Arc::new(Store::open_in_memory().unwrap());
+        let app = cx.new(|_| AppState::new(store, Mode::default()));
+        cx.update(|cx| cx.set_global(AppHandle(app.clone())));
+        let holds = cx.update(|cx| app.read(cx).send_holds.clone());
+        let held = holds
+            .hold("message", "19:chat", Duration::from_secs(10))
+            .unwrap();
+        let sent = Arc::new(AtomicBool::new(false));
+        let flag = sent.clone();
+        cx.spawn(|_| async move {
+            let send = held.wait(std::future::pending::<()>()).await;
+            flag.store(send, Ordering::SeqCst);
+        })
+        .detach();
+        cx.run_until_parked();
+        assert!(cx.update(|cx| super::would_ask(cx)));
+        assert!(!sent.load(Ordering::SeqCst));
+
+        cx.update(super::quit_now);
+        cx.run_until_parked();
+        assert!(sent.load(Ordering::SeqCst));
+        assert!(holds.is_idle());
+        cx.executor().advance_clock(super::HANG_UP_POLL);
+        cx.run_until_parked();
+        assert!(!cx.update(|cx| super::holds_sends(cx)));
+    }
 
     #[test]
     fn a_tray_quit_always_asks_in_the_main_window() {

@@ -19,5 +19,5 @@ use state::{
     chat_members, chat_settings_actions, data, default_reactions, demo, emoji, forward_selection,
     image_view_gallery, importance, local_previews, message_actions, notice, outbox, outgoing,
     pending_rows, people, post_follow, reaction_model, remote_image, restorable_deletes, rows,
-    scheduled, scheduled_rows, share_outlook, sidebar_model, translation, typing,
+    scheduled, scheduled_rows, send_hold, share_outlook, sidebar_model, translation, typing,
 };

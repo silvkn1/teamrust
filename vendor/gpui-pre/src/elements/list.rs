@@ -78,6 +78,8 @@ struct StateInner {
     measuring_behavior: ListMeasuringBehavior,
     pending_scroll: Option<PendingScroll>,
     follow_state: FollowState,
+    /// The last frame drew the list as a part of a still element.
+    inside_still: bool,
 }
 
 /// Deferred scroll adjustment applied after the scroll-top item has been remeasured.
@@ -331,6 +333,7 @@ impl ListState {
             measuring_behavior: ListMeasuringBehavior::default(),
             pending_scroll: None,
             follow_state: FollowState::default(),
+            inside_still: false,
         })));
         this.splice(0..0, item_count);
         this
@@ -977,7 +980,11 @@ impl StateInner {
             );
         }
 
-        cx.notify(current_view);
+        if self.inside_still {
+            cx.notify(current_view);
+        } else {
+            cx.notify_moved(current_view);
+        }
     }
 
     fn logical_scroll_top(&self) -> ListOffset {
@@ -1642,6 +1649,7 @@ impl Element for List {
         // to prevent the list from scrolling. This matches the ordering of
         // div-based scroll containers.
         let list_state = self.state.clone();
+        list_state.0.borrow_mut().inside_still = window.inside_still;
         let height = bounds.size.height;
         let scroll_top = prepaint.layout.scroll_top;
         let hitbox_id = prepaint.hitbox.id;

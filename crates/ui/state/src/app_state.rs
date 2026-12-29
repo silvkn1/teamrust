@@ -27,6 +27,7 @@ use crate::message_actions::{ForwardSource, SavedSet};
 use crate::notice::Notice;
 use crate::notify::LateArrivals;
 use crate::profile_state::{ProfileCache, ProfileRequest};
+use crate::send_hold::SendHolds;
 use crate::translation::TranslationState;
 use crate::typing::TypingState;
 use crate::work_sign_out::WorkSignOut;
@@ -262,6 +263,8 @@ pub struct AppState {
     /// Rows compose released as still sending. The next resend takes them even when the cutoff
     /// falls in the same stored millisecond.
     pub(crate) outbox_replay_now: HashSet<String>,
+    /// New messages that wait out their "Undo send" delay.
+    pub send_holds: SendHolds,
     pub connection: ConnectionState,
     pub browser_sign_in: BrowserSignInState,
     pub sign_in_host: Option<String>,
@@ -613,6 +616,7 @@ impl AppState {
             outbox_compose: Arc::new(Mutex::new(HashSet::new())),
             outbox_resend_again: false,
             outbox_replay_now: HashSet::new(),
+            send_holds: SendHolds::default(),
             connection: if mode.demo {
                 ConnectionState::Online
             } else {

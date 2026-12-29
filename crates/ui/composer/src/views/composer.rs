@@ -1682,6 +1682,66 @@ impl Composer {
         self.restore_content(outgoing, image_ids, window, cx);
     }
 
+    /// Puts a message taken back before it went out into the box, in front of what was written
+    /// since: neither of the two is lost.
+    pub fn take_back(&mut self, withdrawn: &Outgoing, window: &mut Window, cx: &mut Context<Self>) {
+        if self.editing.is_some() {
+            self.put_behind_edit(withdrawn, cx);
+            return;
+        }
+        let untouched = self.current_draft(cx).text().trim().is_empty()
+            && self.tray.items().is_empty()
+            && self.post_subject_text(cx).is_none()
+            && self.announcement.is_none();
+        if untouched {
+            let reply = self.reply.take();
+            self.restore(withdrawn, window, cx);
+            self.reply = withdrawn.reply.clone().or(reply);
+            self.importance = withdrawn.importance;
+        } else {
+            let mut current = self.compose(cx);
+            current.reply = self.reply.clone();
+            current.importance = self.importance;
+            let current_ids = self.live_image_ids(cx);
+            let loading = std::mem::take(&mut self.pending_anchors);
+            let mut image_ids = self.tray.append(&withdrawn.images, &withdrawn.files);
+            image_ids.extend(current_ids);
+            let length = current.draft.text().len();
+            let merged = withdrawn.clone().in_front_of(current);
+            let shift = merged.draft.text().len().saturating_sub(length);
+            self.restore_content(&merged, image_ids, window, cx);
+            self.importance = merged.importance;
+            for (id, anchor) in loading {
+                if self.tray.is_reading(id) {
+                    self.pending_anchors.insert(id, anchor + shift);
+                }
+            }
+        }
+        self.save_draft_now(cx);
+        cx.notify();
+    }
+
+    /// An edit keeps the box. What was taken back waits with the draft that comes after it.
+    fn put_behind_edit(&mut self, withdrawn: &Outgoing, cx: &mut Context<Self>) {
+        let image_ids = self.tray.append(&withdrawn.images, &withdrawn.files);
+        let (merged, image_ids, loading) = match self.draft_before_edit.take() {
+            Some((waiting, waiting_ids, loading)) => {
+                let length = waiting.draft.text().len();
+                let merged = withdrawn.clone().in_front_of(waiting);
+                let shift = merged.draft.text().len().saturating_sub(length);
+                let loading = loading
+                    .into_iter()
+                    .map(|(id, anchor)| (id, anchor + shift))
+                    .collect();
+                (merged, [image_ids, waiting_ids].concat(), loading)
+            }
+            None => (withdrawn.clone(), image_ids, HashMap::new()),
+        };
+        self.save_draft_behind_edit(&merged, cx);
+        self.draft_before_edit = Some((merged, image_ids, loading));
+        cx.notify();
+    }
+
     fn restore_content(
         &mut self,
         outgoing: &Outgoing,

@@ -43,13 +43,14 @@ use app_ui_kit::render;
 use app_ui_kit::{appearance, theme, window_corners, zoom};
 use app_viewers::{mermaid, video_player};
 use app_widgets::{
-    active_appearance, active_locale, effects, i18n, keyboard_layout, main_window, nav_history,
+    active_appearance, active_locale, chat_look, effects, i18n, keyboard_layout, main_window,
+    nav_history,
 };
 #[cfg(windows)]
 use state::webview_sign_in;
 use state::{
     app_state, backend, browser_control, browser_sign_in, caldav_credentials, chat_list_width,
-    connection_banner, data, demo, external_browser, manage_team, notice, org_actions,
+    connection_banner, data, demo, external_browser, manage_team, notice, org_actions, send_hold,
     settings_section, sidebar_model,
 };
 #[cfg(test)]
@@ -412,6 +413,15 @@ fn main() {
             active_appearance::install(&store, cx);
             active_appearance::watch_theme_files(cx);
             effects::install(&store, cx);
+            // The demo keeps its photo apart from the real one.
+            let look_folder = if mode.demo {
+                Some(std::env::temp_dir().join("teamrust-demo"))
+            } else {
+                app_base::support::local_data_dir()
+                    .map(|folder| chat_look::photo_folder(folder, mode.context))
+            };
+            chat_look::install(&store, look_folder, cx);
+            send_hold::install(&store, cx);
             // Before the first window: the cover is part of every window's root.
             // The demo never reads the real PIN, whatever database it runs on.
             let demo_lock = mode.demo;

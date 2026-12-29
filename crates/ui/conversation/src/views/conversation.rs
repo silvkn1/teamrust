@@ -66,6 +66,7 @@ use super::attachments::FileActions;
 use super::avatar::{bot_tile, member_stack, person_avatar};
 use super::celebration::{Celebration, celebrates, fresh, written_text};
 use super::channel_tabs::ChannelPane;
+use super::chat_background::chat_background;
 use super::composer::{Composer, ComposerEvent, Outgoing};
 use super::find_panel::{FIND_PANEL_WIDTH, FindPanel};
 use super::group_name::GroupNameSlot;
@@ -1465,7 +1466,7 @@ impl ConversationView {
         let faces = bubble.faces.clone();
         let resting = bubble.phase == typing_bubble::Phase::Resting;
         if !resting {
-            window.request_animation_frame();
+            window.request_moved_frame();
         }
         self.typing_measure.dots.set(
             bubble
@@ -2099,6 +2100,36 @@ impl ConversationView {
 const GROUP_KIND: &str = "group";
 const HEADER_DIVIDER_HEIGHT: f32 = 20.;
 
+impl ConversationView {
+    /// The header with the tabs, which stay where they are while the messages scroll.
+    fn render_top(&mut self, window: &mut Window, cx: &mut Context<Self>) -> AnyElement {
+        let Some(current) = self.current.as_ref() else {
+            return div().into_any_element();
+        };
+        let tab_bar = self
+            .render_tab_bar(window, cx)
+            .or_else(|| self.render_chat_tab_bar(cx));
+        let (inline_tabs, tabs_row) = match tab_bar {
+            Some(tabs) if self.tabs_below_title(window, cx) => (None, Some(tabs)),
+            tabs => (tabs, None),
+        };
+        v_flex()
+            .w_full()
+            .flex_none()
+            .child(self.render_header(current, inline_tabs, window, cx))
+            .children(tabs_row.map(|tabs| {
+                h_flex()
+                    .w_full()
+                    .h(px(TABS_ROW_HEIGHT))
+                    .flex_none()
+                    .px(px(HEADER_PADDING))
+                    .child(tabs)
+            }))
+            .child(edge_divider(HEADER_DIVIDER))
+            .into_any_element()
+    }
+}
+
 impl Render for ConversationView {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let background = theme::surface();
@@ -2239,7 +2270,7 @@ impl Render for ConversationView {
                             row_in_room(row, room_of_rows.clone(), post.root.key.clone(), step)
                         }
                         Some(Row::Skeleton(skeleton)) => {
-                            render_skeleton_row(skeleton, index, !comfy)
+                            render_skeleton_row(skeleton, index, !comfy, cx)
                         }
                         Some(Row::LoadOlder) => {
                             let view = env.view.clone();
@@ -2353,24 +2384,11 @@ impl Render for ConversationView {
         root = match self.current.as_ref().filter(|_| !drafting) {
             // The meeting panel has its own header and stays on the meeting's post.
             Some(_) if self.pinned_thread.is_some() => root,
-            Some(current) => {
-                let tab_bar = self
-                    .render_tab_bar(window, cx)
-                    .or_else(|| self.render_chat_tab_bar(cx));
-                let (inline_tabs, tabs_row) = match tab_bar {
-                    Some(tabs) if self.tabs_below_title(window, cx) => (None, Some(tabs)),
-                    tabs => (tabs, None),
-                };
-                root.child(self.render_header(current, inline_tabs, window, cx))
-                    .children(tabs_row.map(|tabs| {
-                        h_flex()
-                            .w_full()
-                            .h(px(TABS_ROW_HEIGHT))
-                            .flex_none()
-                            .px(px(HEADER_PADDING))
-                            .child(tabs)
-                    }))
-                    .child(edge_divider(HEADER_DIVIDER))
+            Some(_) => {
+                let view = cx.entity();
+                root.child(still("conversation-top", move |window, cx| {
+                    view.update(cx, |this, cx| this.render_top(window, cx))
+                }))
             }
             None => root.child(self.draft.clone()),
         };
@@ -2444,6 +2462,7 @@ impl Render for ConversationView {
         let find_panel = self.find_panel.clone().filter(|_| !drafting);
         let find_overlays =
             self.header_width(window, cx) < FIND_PANEL_WIDTH + FIND_MIN_TIMELINE_WIDTH;
+        let backdrop = chat_background(in_feed, recap_active || self.shared_active(), cx);
         let timeline = self.right_press.clear_on_any_press(div());
         let content = v_flex()
             .relative()
@@ -2457,6 +2476,7 @@ impl Render for ConversationView {
                     .relative()
                     .flex_1()
                     .min_h_0()
+                    .children(backdrop)
                     .child(record_bounds(&self.timeline_bounds, timeline_top_inset))
                     .child(room_frame(&room, self.scroller.clone()))
                     .on_scroll_wheel(cx.listener(|this, _, _, cx| {
@@ -2506,14 +2526,21 @@ impl Render for ConversationView {
                     Some(snapshot) => {
                         column.child(runway(self.render_forward_footer(snapshot, cx), comfy))
                     }
-                    None => column.child(runway(
-                        v_flex()
-                            .w_full()
-                            .children(self.render_absence_notice(cx))
-                            .children(self.render_proposal_card(free_writing_floats, window, cx))
-                            .child(self.composer.clone()),
-                        comfy,
-                    )),
+                    None => {
+                        let view = cx.entity();
+                        column.child(still("conversation-bottom", move |window, cx| {
+                            view.update(cx, |this, cx| {
+                                let card =
+                                    this.render_proposal_card(free_writing_floats, window, cx);
+                                let parts = v_flex()
+                                    .w_full()
+                                    .children(this.render_absence_notice(cx))
+                                    .children(card)
+                                    .child(this.composer.clone());
+                                runway(parts, comfy)
+                            })
+                        }))
+                    }
                 },
             )
             .child(self.render_drop_overlay(cx));

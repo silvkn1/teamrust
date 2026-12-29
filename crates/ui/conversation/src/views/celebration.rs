@@ -194,7 +194,7 @@ impl Celebration {
         canvas(
             move |_, window, _| {
                 if progress() < 1. {
-                    window.request_animation_frame();
+                    window.request_moved_frame();
                 }
             },
             move |bounds, _, window, _| {

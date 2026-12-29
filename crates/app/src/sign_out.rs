@@ -33,7 +33,7 @@ const MARKER_FILE: &str = "sign-out-pending";
 const LEFTOVER_FILE: &str = "sign-out-pending-profiles";
 /// Account files and folders in the data folder, besides the cache databases. Both contexts are
 /// covered: a personal sign-in keeps its images and its `account-context.json` too.
-const ACCOUNT_ENTRIES: [&str; 11] = [
+const ACCOUNT_ENTRIES: [&str; 14] = [
     app_base::orgs::ORGS_FILE,
     state::account_context::CONTEXT_FILE,
     "account-context.json.tmp",
@@ -44,12 +44,18 @@ const ACCOUNT_ENTRIES: [&str; 11] = [
     "banners",
     crate::views::image_viewer::PICTURE_FOLDER,
     crate::views::image_viewer::PERSONAL_PICTURE_FOLDER,
+    // The user's own chat background.
+    app_widgets::chat_look::PHOTO_FILE,
+    app_widgets::chat_look::PHOTO_TEMP_FILE,
+    app_widgets::chat_look::PERSONAL_FOLDER,
     // An email typed before must not sign in after both contexts are gone.
     WORK_SIGN_OUT_FILE,
 ];
 /// The entries of [`ACCOUNT_ENTRIES`] that go with the work account alone. `images` is the
 /// picture cache of both contexts: what the personal one had in it loads again.
-const WORK_ENTRIES: [&str; 4] = [
+const WORK_ENTRIES: [&str; 6] = [
+    app_widgets::chat_look::PHOTO_FILE,
+    app_widgets::chat_look::PHOTO_TEMP_FILE,
     app_base::orgs::ORGS_FILE,
     "images",
     "banners",
@@ -183,6 +189,9 @@ fn confirm_with(
     if state.read(cx).in_call() {
         description = format!("{description}\n\n{}", tr("sign_out.in_call"));
     }
+    if crate::quit::has_unsent(cx) {
+        description = format!("{description}\n\n{}", tr("sign_out.unsent"));
+    }
     let next_email = change.map(|change| change.typed);
     window.open_alert_dialog(cx, move |alert, _, _| {
         let state = state.clone();
@@ -215,7 +224,7 @@ fn custom_session(arguments: impl IntoIterator<Item = String>) -> bool {
 /// `next_email` that is the one of the work account alone, and the next start signs in with it.
 fn start(state: Entity<AppState>, next_email: Option<String>, cx: &mut App) {
     if !state.read(cx).in_call() {
-        restart(&state, next_email.as_deref(), cx);
+        send_held_and_restart(state, next_email, cx);
         return;
     }
     state.update(cx, |state, cx| state.hang_up_all(cx));
@@ -231,9 +240,14 @@ fn start(state: Entity<AppState>, next_email: Option<String>, cx: &mut App) {
             }
             cx.background_executor().timer(HANG_UP_POLL).await;
         }
-        cx.update(|cx| restart(&state, next_email.as_deref(), cx));
+        cx.update(|cx| send_held_and_restart(state, next_email, cx));
     })
     .detach();
+}
+
+/// The sign-out removes the outbox, so a message held for "Undo send" has to go out first.
+fn send_held_and_restart(state: Entity<AppState>, next_email: Option<String>, cx: &mut App) {
+    crate::quit::after_held_sends(move |cx| restart(&state, next_email.as_deref(), cx), cx);
 }
 
 fn restart(state: &Entity<AppState>, next_email: Option<&str>, cx: &mut App) {
@@ -1237,6 +1251,19 @@ mod tests {
     }
 
     #[test]
+    fn a_chat_photo_goes_with_the_account_that_chose_it() {
+        use app_widgets::chat_look::{PHOTO_FILE, PHOTO_TEMP_FILE, photo_folder};
+        let data = std::path::PathBuf::from("data");
+        assert_eq!(photo_folder(data.clone(), TeamsContext::Work), data);
+        let personal = photo_folder(data, TeamsContext::Personal);
+        let personal = personal.file_name().unwrap().to_str().unwrap();
+        for name in [PHOTO_FILE, PHOTO_TEMP_FILE] {
+            assert!(super::is_work_entry(name) && is_account_entry(name));
+        }
+        assert!(is_account_entry(personal) && !super::is_work_entry(personal));
+    }
+
+    #[test]
     fn every_org_cache_and_its_journal_belong_to_the_account() {
         for name in [
             "cache.sqlite3",
@@ -1798,12 +1825,12 @@ mod tests {
         }
 
         /// The outcome of one start, and whether it removed the calendar credentials.
-        fn start(&self) -> (super::RemovalOutcome, bool) {
+        fn start(&self, wait: Duration) -> (super::RemovalOutcome, bool) {
             let mut credentials_removed = false;
             let outcome = super::remove_webview_account(
                 self.root.path(),
                 Some(self.root.path().join("account-context.json")),
-                Duration::ZERO,
+                wait,
                 |_| credentials_removed = true,
             );
             (outcome, credentials_removed)
@@ -1837,7 +1864,7 @@ mod tests {
                 let mut device = SignedIn::new(states);
                 let locked = device.locks.len();
                 if locked > 0 {
-                    let (outcome, credentials_removed) = device.start();
+                    let (outcome, credentials_removed) = device.start(Duration::ZERO);
                     assert!(outcome.aborted, "{states:?}");
                     assert_eq!(outcome.errors.len(), locked, "{:?}", outcome.errors);
                     assert!(outcome.remaining.is_empty(), "{states:?}");
@@ -1852,7 +1879,8 @@ mod tests {
                 }
                 device.locks.drain(..).for_each(FolderLock::release);
 
-                let (outcome, credentials_removed) = device.start();
+                // Windows may hold a folder a moment after its lock is gone, as for a scanner.
+                let (outcome, credentials_removed) = device.start(Duration::from_secs(2));
                 assert!(!outcome.aborted, "{states:?}");
                 assert!(
                     outcome.errors.is_empty(),

@@ -166,7 +166,7 @@ impl Element for ScaledBubble {
         cx: &mut App,
     ) -> Self::PrepaintState {
         if self.running {
-            window.request_animation_frame();
+            window.request_moved_frame();
         }
         window.with_element_scale(self.scale, bounds.bottom_left(), |window| {
             self.child.prepaint(window, cx);

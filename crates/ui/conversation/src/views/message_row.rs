@@ -1,4 +1,5 @@
 use app_ui_kit::privacy;
+use app_widgets::chat_look::{self, BubbleStyle};
 use gpui_kit::assets::IconName;
 use gpui_kit::component::{h_flex, v_flex};
 use gpui_kit::prelude::FluentBuilder as _;
@@ -13,6 +14,7 @@ use super::attachments::{
 };
 use super::avatar::{bot_avatar, person_avatar, with_presence};
 use super::bubble_motion::Typeset;
+use super::bubble_tail::{TAIL_OUT, bubble_tail, has_tail};
 use super::call_card::{CallActions, call_card_row};
 use super::jumbo_emoji::{EMOTICON_SIZE, GLYPH_SIZE, jumbo_row};
 use super::link_preview::{link_preview_card, meeting_join_chip};
@@ -37,6 +39,7 @@ use crate::importance::importance_label;
 use crate::render::{Block, table_preferred_width};
 use crate::rows::{
     Corners, Delivery, MessageRow, Receipt, ScheduledState, Series, Skeleton, bubble_corners,
+    bubble_corners_with_radius,
 };
 use crate::sidebar_model::deleted_preview;
 use crate::theme;
@@ -107,6 +110,8 @@ const HIGHLIGHT_FADE_IN: f32 = 0.1;
 const HIGHLIGHT_FADE_OUT: f32 = 0.4;
 const HIGHLIGHT_TINT: f32 = 0.3;
 const SKELETON_LINE_HEIGHT: f32 = 20.;
+pub const UNDO_SEND_TAG: &str = "message/undo-send";
+const UNDO_SEND_GAP: f32 = 8.;
 pub const SELECT_BOX_SIZE: f32 = 16.;
 pub const SELECT_GAP: f32 = 12.;
 const SELECT_CHECK_SIZE: f32 = 12.;
@@ -121,6 +126,8 @@ pub struct DeliveryActions {
     pub retry: RowAction,
     pub delete: RowAction,
     pub send_now: RowAction,
+    /// Set while the message waits out its "Undo send" delay.
+    pub undo: RowAction,
 }
 
 pub struct RowSelect {
@@ -255,6 +262,17 @@ pub fn is_right_aligned(own: bool, compact: bool) -> bool {
 
 pub fn row_bubble_corners(own: bool, compact: bool, series: Series) -> Corners {
     bubble_corners(is_right_aligned(own, compact), series)
+}
+
+const IOS_CORNER_RADIUS: f32 = 18.;
+
+fn styled_corners(style: BubbleStyle, own: bool, compact: bool, series: Series) -> Corners {
+    match style {
+        BubbleStyle::Teams => row_bubble_corners(own, compact, series),
+        BubbleStyle::Ios => {
+            bubble_corners_with_radius(is_right_aligned(own, compact), series, IOS_CORNER_RADIUS)
+        }
+    }
 }
 
 pub fn row_spacing(has_previous: bool, compact: bool) -> f32 {
@@ -399,7 +417,8 @@ fn bubble(
     cx: &App,
 ) -> Stateful<Div> {
     let right_aligned = is_right_aligned(own, extras.compact);
-    let corners = row_bubble_corners(own, extras.compact, row.series);
+    let style = chat_look::current(cx).bubble_style;
+    let corners = styled_corners(style, own, extras.compact, row.series);
     let jumbo = row.jumbo.as_deref().filter(|_| {
         !row.deleted && matches!(row.delivery, Delivery::Delivered | Delivery::Sending)
     });
@@ -462,6 +481,18 @@ fn bubble(
                 },
             )
         });
+    if has_tail(style, row, extras.compact) {
+        let color = if own {
+            theme::bubble_own()
+        } else {
+            theme::bubble_other()
+        };
+        // A flying bubble's tail comes in with its time and tick.
+        element = element.child(bubble_tail(
+            right_aligned,
+            color.opacity(meta_opacity.unwrap_or(1.)),
+        ));
+    }
     element = element.when(extras.highlighted, |bubble| {
         bubble.child(jump_highlight(index, corners))
     });
@@ -813,9 +844,15 @@ fn receipt_fade_in(message_key: &str, check: Div) -> AnimationElement<Div> {
     )
 }
 
-pub fn render_skeleton_row(skeleton: &Skeleton, index: usize, compact: bool) -> AnyElement {
+pub fn render_skeleton_row(
+    skeleton: &Skeleton,
+    index: usize,
+    compact: bool,
+    cx: &App,
+) -> AnyElement {
     let right_aligned = is_right_aligned(skeleton.own, compact);
-    let corners = row_bubble_corners(skeleton.own, compact, Default::default());
+    let style = chat_look::current(cx).bubble_style;
+    let corners = styled_corners(style, skeleton.own, compact, Default::default());
     let height = 14. + SKELETON_LINE_HEIGHT * f32::from(skeleton.lines);
     let shape = div()
         .w(relative(skeleton.width_ratio))
@@ -894,6 +931,7 @@ pub(super) fn delivery_note(
         retry,
         delete,
         send_now,
+        undo: _,
     } = delivery;
     let note = |text: String| {
         h_flex()
@@ -931,6 +969,33 @@ pub(super) fn delivery_note(
     }
 }
 
+/// The "Undo" link of a message that waits to be sent. It goes where no bubble is, out of the
+/// layout, so that the row keeps its height when it comes and goes.
+pub(super) fn undo_link(index: usize, action: Box<dyn Fn(&mut App)>) -> Stateful<Div> {
+    div()
+        .id(ElementId::Name(format!("undo-send-{index}").into()))
+        .debug_selector(move || format!("{UNDO_SEND_TAG}/{index}"))
+        .tab_index(0)
+        .cursor_pointer()
+        .whitespace_nowrap()
+        .text_size(theme::text_caption())
+        .text_color(theme::accent_text())
+        .underline()
+        .child(tr("message_row.undo_send"))
+        .on_click(move |_, _, cx| action(cx))
+}
+
+/// Room beside a bubble for something that must not move it.
+fn beside_bubble(link: Stateful<Div>) -> Div {
+    div()
+        .absolute()
+        .top_0()
+        .bottom_0()
+        .flex()
+        .items_center()
+        .child(link)
+}
+
 fn display_author(row: &MessageRow, directory: &Directory) -> String {
     if row.own
         && (row.delivery != Delivery::Delivered
@@ -948,12 +1013,13 @@ fn left_row(
     index: usize,
     app: &Entity<AppState>,
     bot: Option<&BotIdentity>,
-    delivery: DeliveryActions,
+    mut delivery: DeliveryActions,
     mut extras: BubbleExtras,
     cx: &App,
 ) -> Div {
     let directory = &app.read(cx).directory;
     let own = row.own;
+    let undo = delivery.undo.take();
     let translation = extras.translation.take();
     let agent_run = extras.agent_run.take();
     let reaction_proposal = extras.reaction_proposal.take();
@@ -988,10 +1054,25 @@ fn left_row(
         );
     }
     let motion = extras.motion.clone();
-    column = column.child(bubble_in_motion(
-        bubble(row, index, own, directory, extras, cx),
-        motion,
-    ));
+    let body = bubble_in_motion(bubble(row, index, own, directory, extras, cx), motion);
+    // An own bubble is always wrapped, so that it does not move when the link goes.
+    column = if own {
+        column.child(
+            v_flex()
+                .relative()
+                .items_start()
+                .min_w_0()
+                .max_w_full()
+                .child(body)
+                .children(undo.map(|undo| {
+                    beside_bubble(undo_link(index, undo))
+                        .left_full()
+                        .pl(px(UNDO_SEND_GAP))
+                })),
+        )
+    } else {
+        column.child(body)
+    };
     column = column.children(agent_chip(agent_run));
     column = column.children(reaction_proposal.map(|pill| reaction_pill(pill, &row.key)));
     column =
@@ -1037,10 +1118,11 @@ fn own_row(
     row: &MessageRow,
     index: usize,
     directory: &Directory,
-    delivery: DeliveryActions,
+    mut delivery: DeliveryActions,
     mut extras: BubbleExtras,
     cx: &App,
 ) -> Div {
+    let undo = delivery.undo.take();
     let translation = extras.translation.take();
     let agent_run = extras.agent_run.take();
     let reaction_proposal = extras.reaction_proposal.take();
@@ -1049,6 +1131,7 @@ fn own_row(
     column = column.child(
         h_flex().w_full().justify_end().child(
             div()
+                .relative()
                 .min_w_0()
                 .max_w(bubble_max_width(
                     row,
@@ -1061,7 +1144,12 @@ fn own_row(
                 .child(bubble_in_motion(
                     bubble(row, index, true, directory, extras, cx),
                     motion,
-                )),
+                ))
+                .children(undo.map(|undo| {
+                    beside_bubble(undo_link(index, undo))
+                        .right_full()
+                        .pr(px(UNDO_SEND_GAP))
+                })),
         ),
     );
     column = column.children(agent_chip(agent_run));
@@ -1144,9 +1232,9 @@ pub fn render_message_row(
         compact,
         highlighted,
         status_icons,
-        motion: appearing
-            .as_ref()
-            .and_then(|appearing| bubble_motion(row, appearing, compact)),
+        motion: appearing.as_ref().and_then(|appearing| {
+            bubble_motion(row, appearing, compact, chat_look::current(cx).bubble_style)
+        }),
     };
     let right_aligned = is_right_aligned(row.own, compact);
     let spacing = px(row_spacing(row.series.has_prev, compact));
@@ -1190,7 +1278,12 @@ pub fn render_message_row(
         .into_any_element()
 }
 
-fn bubble_motion(row: &MessageRow, appearing: &Appearing, compact: bool) -> Option<BubbleMotion> {
+fn bubble_motion(
+    row: &MessageRow,
+    appearing: &Appearing,
+    compact: bool,
+    style: BubbleStyle,
+) -> Option<BubbleMotion> {
     let flight = match appearing.kind {
         AppearKind::Incoming => {
             return Some(BubbleMotion::Receive {
@@ -1205,7 +1298,12 @@ fn bubble_motion(row: &MessageRow, appearing: &Appearing, compact: bool) -> Opti
         flight.end();
         return None;
     }
-    let corners = row_bubble_corners(row.own, compact, row.series);
+    let corners = styled_corners(style, row.own, compact, row.series);
+    let tail_room = if has_tail(style, row, compact) {
+        px(TAIL_OUT)
+    } else {
+        px(0.)
+    };
     let type_set = match row.jumbo {
         Some(_) => Typeset {
             line_height: EMOTICON_SIZE,
@@ -1226,6 +1324,7 @@ fn bubble_motion(row: &MessageRow, appearing: &Appearing, compact: bool) -> Opti
             bottom_left: px(corners.bottom_left),
         },
         type_set,
+        tail_room,
         text: TextProbe::default(),
     }))
 }
@@ -1241,12 +1340,9 @@ fn row_in_motion(body: Div, appearing: &Appearing) -> Div {
         .top(px(frame.offset_y))
         .opacity(frame.opacity)
         .child(
-            canvas(
-                |_, window, _| window.request_animation_frame(),
-                |_, _, _, _| {},
-            )
-            .absolute()
-            .size_0(),
+            canvas(|_, window, _| window.request_moved_frame(), |_, _, _, _| {})
+                .absolute()
+                .size_0(),
         )
 }
 

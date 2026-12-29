@@ -113,19 +113,24 @@ pub struct Corners {
 }
 
 pub fn bubble_corners(own: bool, series: Series) -> Corners {
-    let joined = |joined: bool| if joined { CORNER_SERIES } else { CORNER_RADIUS };
+    bubble_corners_with_radius(own, series, CORNER_RADIUS)
+}
+
+/// `radius` rounds the corners that do not join another bubble of the series.
+pub fn bubble_corners_with_radius(own: bool, series: Series, radius: f32) -> Corners {
+    let joined = |joined: bool| if joined { CORNER_SERIES } else { radius };
     if own {
         Corners {
-            top_left: CORNER_RADIUS,
+            top_left: radius,
             top_right: joined(series.has_prev),
             bottom_right: joined(series.has_next),
-            bottom_left: CORNER_RADIUS,
+            bottom_left: radius,
         }
     } else {
         Corners {
             top_left: joined(series.has_prev),
-            top_right: CORNER_RADIUS,
-            bottom_right: CORNER_RADIUS,
+            top_right: radius,
+            bottom_right: radius,
             bottom_left: joined(series.has_next),
         }
     }

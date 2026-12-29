@@ -16,5 +16,5 @@ use app_ui_kit::{appearance, theme, window_corners};
 use app_widgets::{active_appearance, active_locale, app_lock, effects, i18n, main_window};
 use state::{
     app_state, call, chat_settings_actions, data, external_browser, google_oauth_client,
-    out_of_office, presence_follow, quick_replies, settings_section, spellcheck,
+    out_of_office, presence_follow, quick_replies, send_hold, settings_section, spellcheck,
 };

@@ -346,7 +346,7 @@ impl<E: IntoElement + 'static> Element for SpringAnimationElement<E> {
             let mut element = animator(element, state.spring.position).into_any_element();
 
             if !done {
-                window.request_animation_frame();
+                window.request_moved_frame();
             }
 
             ((element.request_layout(window, cx), element), state)
@@ -455,17 +455,25 @@ impl<E: IntoElement + 'static> Element for AnimationElement<E> {
                             state.delayed_frame_pending.set(true);
                             let delayed_frame_pending = state.delayed_frame_pending.clone();
                             let view = window.current_view();
+                            let inside_still = window.inside_still;
                             let interval = Duration::from_secs_f32(1.0 / max_fps);
                             window
                                 .spawn(cx, async move |cx| {
                                     cx.background_executor().timer(interval).await;
                                     delayed_frame_pending.set(false);
-                                    cx.update(move |_, cx| cx.notify(view)).ok();
+                                    cx.update(move |_, cx| {
+                                        if inside_still {
+                                            cx.notify(view);
+                                        } else {
+                                            cx.notify_moved(view);
+                                        }
+                                    })
+                                    .ok();
                                 })
                                 .detach();
                         }
                     }
-                    _ => window.request_animation_frame(),
+                    _ => window.request_moved_frame(),
                 }
             }
 

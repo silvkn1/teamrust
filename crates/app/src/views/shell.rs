@@ -123,6 +123,7 @@ pub fn install_globals(state: &Entity<AppState>, user_input: Arc<UserInput>, cx:
         confirm_sign_out: crate::sign_out::confirm,
         quit_would_ask: crate::quit::would_ask,
         request_quit: |cx| crate::quit::request(crate::quit::QuitFrom::MainWindow, cx),
+        after_held_sends: |then, cx| crate::quit::after_held_sends(then, cx),
         main_window: |cx| {
             cx.windows()
                 .into_iter()
@@ -937,7 +938,7 @@ impl AppShell {
         let idle = updater::is_idle(IdleInputs {
             window_active: window.is_window_active(),
             composer_empty: conversation.composer_is_empty(cx),
-            send_in_flight: conversation.send_in_flight(),
+            send_in_flight: conversation.send_in_flight() || crate::quit::holds_sends(cx),
             in_call: crate::loaded_orgs::call_holder(cx).is_some(),
         });
         // On Linux only the user restarts: the update dialog or the title bar button.
@@ -1783,7 +1784,10 @@ impl AppShell {
                 h_flex()
                     .h_full()
                     .flex_none()
-                    .when(!collapsed, |group| group.child(self.rail.clone()))
+                    .when(!collapsed, |group| {
+                        let rail = self.rail.clone();
+                        group.child(still("shell-rail", move |_, _| rail.into_any_element()))
+                    })
                     .when(show_sidebar, |group| {
                         group.child(
                             self.sidebar.clone().cached(
@@ -1841,6 +1845,53 @@ fn in_open_menu(window: &Window) -> bool {
         .context_stack()
         .iter()
         .any(|context| context.contains("PopupMenu"))
+}
+
+impl AppShell {
+    fn title_bar(
+        &mut self,
+        rail_folded: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> AnyElement {
+        let show_apps = rail_folded.then(|| self.show_apps_button(cx));
+        let downloads = downloads_button(&self.state, window, cx);
+        let settings_more = settings_more_button(&self.state, window, cx);
+        let navigation = self.title_nav(cx);
+        let state = self.state.read(cx);
+        let search_query = state.search_page.as_ref().and_then(|page| page.label());
+        render_title_bar(
+            show_apps,
+            crate::active_appearance::current(cx).app_icon,
+            state
+                .account
+                .name()
+                .map(|name| SharedString::from(name.to_owned())),
+            mode_label(state.mode),
+            navigation,
+            [
+                update_button(
+                    &self.update,
+                    cx.listener(|this, _, _, cx| this.restart_into_update(cx)),
+                ),
+                downloads,
+                Some(settings_more),
+                own_status_button(&self.state, state),
+            ]
+            .into_iter()
+            .flatten(),
+            TitleSearch {
+                query: search_query,
+                on_open: Box::new(cx.listener(|this, _, window, cx| this.open_search(window, cx))),
+            },
+            cx.listener(|this, _, window, cx| {
+                if this.may_close(window, cx) {
+                    window.remove_window();
+                }
+            }),
+        )
+        .into_any_element()
+    }
 }
 
 impl Render for AppShell {
@@ -1918,10 +1969,6 @@ impl Render for AppShell {
             calendar_open || calls_open || manage_team_open || search_open || !quick_view_open,
             cx,
         );
-        let show_apps = rail_folded.then(|| self.show_apps_button(cx));
-        let downloads = downloads_button(&self.state, window, cx);
-        let settings_more = settings_more_button(&self.state, window, cx);
-        let navigation = self.title_nav(cx);
         let state = self.state.read(cx);
         let banner = state
             .connection_banner_text()
@@ -1981,37 +2028,10 @@ impl Render for AppShell {
                 )
             })
             .collect();
-        let search_query = state.search_page.as_ref().and_then(|page| page.label());
-        let title_bar = render_title_bar(
-            show_apps,
-            crate::active_appearance::current(cx).app_icon,
-            state
-                .account
-                .name()
-                .map(|name| SharedString::from(name.to_owned())),
-            mode_label(state.mode),
-            navigation,
-            [
-                update_button(
-                    &self.update,
-                    cx.listener(|this, _, _, cx| this.restart_into_update(cx)),
-                ),
-                downloads,
-                Some(settings_more),
-                own_status_button(&self.state, state),
-            ]
-            .into_iter()
-            .flatten(),
-            TitleSearch {
-                query: search_query,
-                on_open: Box::new(cx.listener(|this, _, window, cx| this.open_search(window, cx))),
-            },
-            cx.listener(|this, _, window, cx| {
-                if this.may_close(window, cx) {
-                    window.remove_window();
-                }
-            }),
-        );
+        let shell_view = cx.entity();
+        let title_bar = still("shell-title-bar", move |window, cx| {
+            shell_view.update(cx, |this, cx| this.title_bar(rail_folded, window, cx))
+        });
         let shell = div()
             .id("app-shell")
             .key_context("AppShell")
